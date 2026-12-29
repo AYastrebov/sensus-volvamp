@@ -16,4 +16,5 @@ int sound_whose(void);                                    /* 1 ours, 0 another's
 
 /* screen.c, Qt's thread */
 int screen_load(void);
-void screen_view(int n, const void *picture, int w, int h, const int *part, const int *place, int fresh);     /* picture 0: no such view */
+void screen_view(int n, const void *picture, int w, int h, const int *part, const int *place);     /* picture 0: no such view */
+void skin_views(void);                                    /* in Rust: calls screen_view for each if there is something new */

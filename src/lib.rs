@@ -24,7 +24,7 @@ extern "C" {
     fn tile_redraw();
     fn tile_full_screen();
     fn screen_load() -> i32;
-    fn screen_view(n: i32, picture: *const u32, w: i32, h: i32, part: *const i32, place: *const i32, fresh: i32);
+    fn screen_view(n: i32, picture: *const u32, w: i32, h: i32, part: *const i32, place: *const i32);
 }
 
 #[global_allocator] static HEAP: heap::Heap = heap::Heap::new();
@@ -90,6 +90,20 @@ fn bare(path: &str) -> String { let n = path.rsplit('\\').next().unwrap_or(path)
 #[no_mangle] pub extern "C" fn app_key(key: i32) { app(|a| a.keys.push_back(key)) }
 #[no_mangle] pub extern "C" fn on_shown(shown: i32) { app(|a| if shown == 0 { a.keep(); unit::flush() } else if let Some(g) = &mut a.gui { g.changed = true }) }
 #[no_mangle] pub extern "C" fn on_frame() { app(|a| a.owed = 0) }
+/// Qt draws: the new pictures, for this moment only. The next tap may put other windows in their place and free them
+#[no_mangle] pub extern "C" fn skin_views() {
+    app(|a| {
+        let p = unsafe { &*tile_place() };
+        let Some(g) = &mut a.gui else { return };
+        if !g.views.iter().any(|v| v.fresh) { return }
+        for i in 0..2 {
+            match g.views.get_mut(i) {
+                Some(v) => { let (a, b, k) = (v.part, v.place, v.picture.k); v.fresh = false; unsafe { screen_view(i as i32, v.picture.px.as_ptr(), v.w * k, v.h * k, [a.x * k, a.y * k, a.w * k, a.h * k].as_ptr(), [b.x + p.x, b.y + p.y, b.w, b.h].as_ptr()) } }
+                None => unsafe { screen_view(i as i32, core::ptr::null(), 0, 0, [0; 4].as_ptr(), [0; 4].as_ptr()) },
+            }
+        }
+    })
+}
 #[no_mangle] pub extern "C" fn on_beat() { unit::poll(); app(App::beat) }
 #[no_mangle] pub extern "C" fn on_end() {
     app(|a| { a.keep(); disk::delete(&a.data("trying-skin")) });
@@ -384,14 +398,8 @@ impl App {
                 for (what, x, y) in take(&mut self.touches) { let (x, y) = (x - p.x, y - p.y); match what { 0 => g.press(x, y), 1 => g.drag(x, y), 2 => { g.drag(x, y); g.release() } _ => g.cancel() } }
                 g.pass(passed);
                 if self.owed == 0 || now.wrapping_sub(self.owed) > 500 { g.draw() }
-                let mut fresh = false;
-                for i in 0..2 {
-                    match g.views.get_mut(i) {
-                        Some(v) => { let (a, b, k) = (v.part, v.place, v.picture.k); fresh |= v.fresh; unsafe { screen_view(i as i32, v.picture.px.as_ptr(), v.w * k, v.h * k, [a.x * k, a.y * k, a.w * k, a.h * k].as_ptr(), [b.x + p.x, b.y + p.y, b.w, b.h].as_ptr(), v.fresh as i32) } v.fresh = false }
-                        None => unsafe { screen_view(i as i32, core::ptr::null(), 0, 0, [0; 4].as_ptr(), [0; 4].as_ptr(), 0) },
-                    }
-                }
-                if fresh {
+                // a picture that Qt has not come for yet waits with the next one
+                if g.views.iter().any(|v| v.fresh) && (self.owed == 0 || now.wrapping_sub(self.owed) > 500) {
                     self.owed = now | 1;
                     unsafe { tile_redraw() }
                     // ten seconds on the screen without an end: the skin is good

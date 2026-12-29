@@ -23,7 +23,8 @@ enum { CURRENT_PROGRAM = 0x8B8D, ARRAY_BUFFER_BINDING = 0x8894, WHICH_TEXTURE = 
 GL(X)
 #undef X
 
-typedef struct { const void *picture; int w, h, part[4], place[4], fresh; GLuint texture; int tw, th; } View;
+/* picture: new, to be given to OpenGL. It is asked for in on_draw and used there only: its owner may free it right after */
+typedef struct { const void *picture; int there, w, h, part[4], place[4]; GLuint texture; int tw, th; } View;
 static View view[VIEWS];
 static int state;                                         /* 0 to be set up, 1 ready, -1 not possible */
 static GLuint program;
@@ -38,13 +39,13 @@ int screen_load(void)
   return 1;
 }
 
-void screen_view(int n, const void *picture, int w, int h, const int *part, const int *place, int fresh)
+void screen_view(int n, const void *picture, int w, int h, const int *part, const int *place)
 {
   View *v = &view[n];
-  v->picture = picture; v->w = w; v->h = h;
+  v->picture = picture; v->there = !!picture;
   if (!picture) return;
+  v->w = w; v->h = h;
   for (int i = 0; i < 4; i++) { v->part[i] = part[i]; v->place[i] = place[i]; }
-  v->fresh |= fresh;
 }
 
 static GLuint shader(GLenum kind, const char *text)
@@ -74,16 +75,16 @@ static int set_up(void)
 
 static void draw(View *v, int high)
 {
-  if (!v->picture || v->w <= 0 || v->h <= 0) return;
+  if (!v->there || v->w <= 0 || v->h <= 0) return;
   if (!v->texture) p_glGenTextures(1, &v->texture);
   p_glBindTexture(GL_TEXTURE_2D, v->texture);
-  if (v->tw != v->w || v->th != v->h) {
+  if (v->picture && (v->tw != v->w || v->th != v->h)) {
     p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, v->w, v->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, v->picture);
     v->tw = v->w; v->th = v->h;
-  } else if (v->fresh) p_glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, v->w, v->h, GL_RGBA, GL_UNSIGNED_BYTE, v->picture);
-  v->fresh = 0;
+  } else if (v->picture) p_glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, v->w, v->h, GL_RGBA, GL_UNSIGNED_BYTE, v->picture);
+  v->picture = 0;
   float l = (float)v->part[0] / (float)v->w, r = (float)(v->part[0] + v->part[2]) / (float)v->w, t = (float)v->part[1] / (float)v->h, b = (float)(v->part[1] + v->part[3]) / (float)v->h;
   const float quad[16] = { -1, 1, l, t,  1, 1, r, t,  -1, -1, l, b,  1, -1, r, b };
   p_glViewport(v->place[0], high - v->place[1] - v->place[3], v->place[2], v->place[3]);     /* OpenGL counts from the bottom */
@@ -97,7 +98,9 @@ void on_draw(void)
   GLint port[4], was_program, buffer, unit, bound, align, attrib, s1, d1, s2, d2;
   GLboolean on[5];
   int first = !state;
-  if (state < 0 || !(view[0].picture || view[1].picture)) return;
+  if (state < 0) return;
+  skin_views();
+  if (!view[0].there && !view[1].there) return;
   p_glGetIntegerv(GL_VIEWPORT, port); p_glGetIntegerv(CURRENT_PROGRAM, &was_program); p_glGetIntegerv(ARRAY_BUFFER_BINDING, &buffer);
   p_glGetIntegerv(GL_UNPACK_ALIGNMENT, &align); p_glGetIntegerv(WHICH_TEXTURE, &unit);
   p_glActiveTexture(GL_TEXTURE0);
@@ -123,4 +126,5 @@ void on_draw(void)
   p_glBindTexture(GL_TEXTURE_2D, (GLuint)bound); p_glActiveTexture((GLenum)unit);
   p_glBindBuffer(GL_ARRAY_BUFFER, (GLuint)buffer); p_glUseProgram((GLuint)was_program);
   p_glViewport(port[0], port[1], port[2], port[3]);
+  for (int i = 0; i < VIEWS; i++) view[i].picture = 0;
 }

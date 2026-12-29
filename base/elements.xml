@@ -1,0 +1,66 @@
+<!-- SPDX-License-Identifier: MIT. The pictures are drawn by tools/make-base.py -->
+<elements>
+  <bitmap id="va.prev" file="p/prev.png"/>
+  <bitmap id="va.prev.down" file="p/prev.down.png"/>
+  <bitmap id="va.play" file="p/play.png"/>
+  <bitmap id="va.play.down" file="p/play.down.png"/>
+  <bitmap id="va.pause" file="p/pause.png"/>
+  <bitmap id="va.pause.down" file="p/pause.down.png"/>
+  <bitmap id="va.stop" file="p/stop.png"/>
+  <bitmap id="va.stop.down" file="p/stop.down.png"/>
+  <bitmap id="va.next" file="p/next.png"/>
+  <bitmap id="va.next.down" file="p/next.down.png"/>
+  <bitmap id="va.eject" file="p/eject.png"/>
+  <bitmap id="va.eject.down" file="p/eject.down.png"/>
+  <bitmap id="va.shuffle" file="p/shuffle.png"/>
+  <bitmap id="va.shuffle.down" file="p/shuffle.down.png"/>
+  <bitmap id="va.repeat" file="p/repeat.png"/>
+  <bitmap id="va.repeat.down" file="p/repeat.down.png"/>
+  <bitmap id="va.eq" file="p/eq.png"/>
+  <bitmap id="va.eq.down" file="p/eq.down.png"/>
+  <bitmap id="va.list" file="p/list.png"/>
+  <bitmap id="va.list.down" file="p/list.down.png"/>
+  <bitmap id="va.theme" file="p/theme.png"/>
+  <bitmap id="va.theme.down" file="p/theme.down.png"/>
+  <bitmap id="va.shuffle.on" file="p/shuffle.on.png" gammagroup="Accent"/>
+  <bitmap id="va.repeat.on" file="p/repeat.on.png" gammagroup="Accent"/>
+  <bitmap id="va.eq.on" file="p/eq.on.png" gammagroup="Accent"/>
+  <bitmap id="va.list.on" file="p/list.on.png" gammagroup="Accent"/>
+  <bitmap id="va.theme.on" file="p/theme.on.png" gammagroup="Accent"/>
+  <bitmap id="va.back" file="p/back.png"/>
+  <bitmap id="va.display" file="p/display.png"/>
+  <bitmap id="va.groove" file="p/groove.png"/>
+  <bitmap id="va.groove.up" file="p/groove.up.png"/>
+  <bitmap id="va.knob" file="p/knob.png" gammagroup="Accent"/>
+  <bitmap id="va.knob.eq" file="p/knob.eq.png" gammagroup="Accent"/>
+  <bitmap id="va.status.play" file="p/status.play.png" gammagroup="Accent"/>
+  <bitmap id="va.status.pause" file="p/status.pause.png" gammagroup="Accent"/>
+  <bitmap id="va.status.stop" file="p/status.stop.png"/>
+  <bitmap id="studio.basetexture" file="p/texture.png"/>
+  <bitmap id="wasabi.frame.basetexture" file="p/texture.png"/>
+  <bitmap id="va.title" file="p/title.png"/>
+  <bitmap id="va.edge" file="p/edge.png"/>
+  <bitmap id="wasabi.button.sysmenu" file="p/w.sysmenu.png"/>
+  <bitmap id="wasabi.button.sysmenu.pressed" file="p/w.sysmenu.png"/>
+  <bitmap id="wasabi.button.sysmenu.inactive" file="p/w.sysmenu.png"/>
+  <bitmap id="wasabi.button.appmenu" file="p/w.appmenu.png"/>
+  <bitmap id="wasabi.button.appmenu.pressed" file="p/w.appmenu.png"/>
+  <bitmap id="wasabi.button.appmenu.inactive" file="p/w.appmenu.png"/>
+  <bitmap id="wasabi.button.minimize" file="p/w.minimize.png"/>
+  <bitmap id="wasabi.button.minimize.pressed" file="p/w.minimize.png"/>
+  <bitmap id="wasabi.button.minimize.inactive" file="p/w.minimize.png"/>
+  <bitmap id="wasabi.button.winshade" file="p/w.winshade.png"/>
+  <bitmap id="wasabi.button.winshade.pressed" file="p/w.winshade.png"/>
+  <bitmap id="wasabi.button.winshade.inactive" file="p/w.winshade.png"/>
+  <bitmap id="wasabi.button.exit" file="p/w.exit.png"/>
+  <bitmap id="wasabi.button.exit.pressed" file="p/w.exit.png"/>
+  <bitmap id="wasabi.button.exit.inactive" file="p/w.exit.png"/>
+  <bitmap id="wasabi.button.close" file="p/w.exit.png"/>
+  <bitmap id="wasabi.button.close.pressed" file="p/w.exit.png"/>
+  <bitmap id="wasabi.button.close.inactive" file="p/w.exit.png"/>
+  <color id="va.accent" value="255,255,255" gammagroup="Accent"/>
+  <color id="wasabi.list.background" value="20,21,24"/>
+  <color id="wasabi.list.text" value="200,200,205"/>
+  <color id="wasabi.list.text.current" value="255,255,255"/>
+  <color id="wasabi.list.text.selected.background" value="150,150,150" gammagroup="Accent"/>
+</elements>

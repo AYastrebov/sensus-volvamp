@@ -1,0 +1,3 @@
+# What main.qml tells the program: a signal of its root, and the function that it calls (kit/tools/ihu-slots.py)
+touched(int,int,int)   app_touch     # src/lib.rs: 0 down, 1 moved, 2 up, 3 taken away; x and y on the screen
+keyed(int)             app_key       # a button beside the knob or on the wheel, by Qt's number

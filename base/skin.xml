@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<WinampAbstractionLayer version="0.8">
+  <skininfo><version>1.0</version><name>VolvAmp</name><author>AYastrebov</author></skininfo>
+  <include file="elements.xml"/>
+  <include file="frame.xml"/>
+  <include file="player.xml"/>
+  <include file="lower.xml"/>
+  <gammaset id="Orange"><gammagroup id="Accent" value="0,-2160,-4096"/></gammaset>
+  <gammaset id="Blue"><gammagroup id="Accent" value="-2900,-1200,0"/></gammaset>
+  <gammaset id="Green"><gammagroup id="Accent" value="-2700,-500,-2500"/></gammaset>
+  <gammaset id="White"><gammagroup id="Accent" value="0,0,0"/></gammaset>
+</WinampAbstractionLayer>

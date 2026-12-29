@@ -1,0 +1,413 @@
+// SPDX-License-Identifier: MIT
+//! Between the unit and the parts of VolvAmp: the skin (gui.rs and what it uses), the player on its own thread (player.rs), the disk.
+//! The kit's tile.cpp calls the on_ functions, all on Qt's thread. Touches wait for the next beat, so that nothing runs inside of something else.
+#![no_std]
+extern crate alloc;
+mod disk; mod heap; #[allow(dead_code)] mod gui; #[allow(dead_code)] mod maki; mod names; mod paint; mod player; mod png; #[allow(dead_code)] mod script; #[allow(dead_code)] mod skin; mod tags; mod tone; #[allow(dead_code)] mod wal; mod xml;
+#[path = "../kit/rust/unit.rs"] #[allow(dead_code)] mod unit;
+
+use alloc::{collections::VecDeque, format, string::{String, ToString}, vec, vec::Vec};
+use core::{cell::RefCell, fmt::Write, mem::take, sync::atomic::{AtomicBool, Ordering::{Acquire, Relaxed}}};
+use gui::{Entry, Gui, Playing, Song, Wish};
+use player::Order;
+use unit::News;
+
+#[repr(C)] pub struct Place { x: i32, y: i32, w: i32, h: i32, banner: i32, state: i32 }
+extern "C" {
+    #[link_name = "ihu_x_GetTickCount"] fn GetTickCount() -> u32;
+    #[link_name = "ihu_x_Sleep"] fn Sleep(ms: u32);
+    fn host_log(utf16: *const u16);
+    fn host_fail() -> !;
+    fn tile_base() -> *const u16;
+    fn tile_place() -> *const Place;
+    fn tile_shown() -> i32;
+    fn tile_redraw();
+    fn screen_load() -> i32;
+    fn screen_view(n: i32, picture: *const u32, w: i32, h: i32, part: *const i32, place: *const i32, fresh: i32);
+}
+
+#[global_allocator] static HEAP: heap::Heap = heap::Heap::new();
+
+/// Other apps can read the log: numbers only, never the name of a file or a song.
+fn log(s: &str) { unsafe { host_log(disk::wide(&format!("[amp] {s}")).as_ptr()) } }
+static FAILING: AtomicBool = AtomicBool::new(false);
+#[panic_handler] fn panic(i: &core::panic::PanicInfo) -> ! {
+    if FAILING.swap(true, Relaxed) {
+        const TEXT: &[u8] = b"[amp] out of memory, or failed twice\0";
+        const WIDE: [u16; TEXT.len()] = { let (mut w, mut i) = ([0; TEXT.len()], 0); while i < w.len() { w[i] = TEXT[i] as u16; i += 1 } w };
+        unsafe { host_log(WIDE.as_ptr()); host_fail() }
+    }
+    match i.location() { Some(l) => log(&format!("panicked at {}:{}", l.file(), l.line())), None => log("panicked") } // the message may hold a text of the skin
+    unsafe { host_fail() }
+}
+
+const SONGS: usize = 2000;
+const SKIN: usize = 24 << 20;
+const OWN: &str = "VolvAmp's own skin";
+/// What the full-screen button takes in the open tile
+const BAR: i32 = 84;
+
+#[derive(Clone)] struct Track { path: String, title: String, known: bool }
+struct App {
+    gui: Option<Gui>, loading: bool, base: String, tracks: Vec<Track>, current: usize, id: u32, wanted: Playing, resume: u32, failures: usize,
+    /// "" is the list of the sticks
+    folder: String, files: Vec<disk::Item>, sticks: usize, listing: bool, reading: bool,
+    shuffle: bool, repeat: i32, seed: u32, theme: usize, eq: tone::Setting, eq_sent: Option<tone::Setting>,
+    touches: VecDeque<(i32, i32, i32)>, keys: VecDeque<i32>, at: u32, beat: u32, new_since: u32, dirty: bool,
+    /// since when Qt owes a frame, or 0: the next picture waits for it, or a slow unit would never show one
+    owed: u32,
+}
+struct Slot(RefCell<Option<App>>);
+unsafe impl Sync for Slot {} // Qt's thread only
+static APP: Slot = Slot(RefCell::new(None));
+fn app(f: impl FnOnce(&mut App)) { if let Ok(mut a) = APP.0.try_borrow_mut() { if let Some(a) = a.as_mut() { f(a) } } }
+/// A skin is made on another thread and handed over whole: nothing of it stays behind, so its counted pointers are never shared
+struct Moved(Gui);
+unsafe impl Send for Moved {}
+
+fn text(p: *const u16) -> String { let mut n = 0; unsafe { while *p.add(n) != 0 { n += 1 } String::from_utf16_lossy(core::slice::from_raw_parts(p, n)) } }
+fn ends(name: &str, with: &[&str]) -> bool { let n = name.to_lowercase(); with.iter().any(|w| n.ends_with(w)) }
+fn is_song(n: &str) -> bool { ends(n, &[".mp3", ".flac", ".wav"]) }
+fn bare(path: &str) -> String { let n = path.rsplit('\\').next().unwrap_or(path); n.rsplit_once('.').map_or(n, |n| n.0).into() }
+
+#[no_mangle] pub extern "C" fn on_start() {
+    let base = text(unsafe { tile_base() });
+    unsafe { screen_load(); }
+    let now = unsafe { GetTickCount() };
+    let mut a = App {
+        gui: None, loading: false, base, tracks: Vec::new(), current: 0, id: 0, wanted: Playing::Stopped, resume: 0, failures: 0, folder: String::new(), files: Vec::new(), sticks: 0, listing: false, reading: false,
+        shuffle: false, repeat: 0, seed: now | 1, theme: 0, eq: tone::Setting { volume: 200, balance: 0, on: false, preamp: 0, bands: [0; 10] }, eq_sent: None,
+        touches: VecDeque::new(), keys: VecDeque::new(), at: now, beat: 0, new_since: 0, dirty: false, owed: 0,
+    };
+    a.restore();
+    if !player::start() { log("no thread for the music") }
+    // a skin that ended the app twice while it was new is not opened again
+    let trying = a.data("trying-skin");
+    if disk::head(&trying, 9).map_or(0, |b| b.len()) >= 2 { log("the skin has ended the app twice: back to the own one"); disk::delete(&a.data("skin.wal")); disk::delete(&trying) }
+    a.wear(None);
+    *APP.0.borrow_mut() = Some(a);
+}
+#[no_mangle] pub extern "C" fn app_touch(what: i32, x: i32, y: i32) { app(|a| if a.touches.len() < 200 { a.touches.push_back((what, x, y)) }) }
+#[no_mangle] pub extern "C" fn app_key(key: i32) { app(|a| a.keys.push_back(key)) }
+#[no_mangle] pub extern "C" fn on_shown(shown: i32) { app(|a| if shown == 0 { a.keep(); unit::flush() } else if let Some(g) = &mut a.gui { g.changed = true }) }
+#[no_mangle] pub extern "C" fn on_frame() { app(|a| a.owed = 0) }
+#[no_mangle] pub extern "C" fn on_beat() { unit::poll(); app(App::beat) }
+#[no_mangle] pub extern "C" fn on_end() {
+    app(|a| { a.keep(); disk::delete(&a.data("trying-skin")) });
+    unit::flush();
+    player::order(Order::Quit);
+    for _ in 0..100 { if player::GONE.load(Acquire) { return log("closed") } unsafe { Sleep(10) } }
+    log("closed, but the music did not end in time");
+}
+
+impl App {
+    fn data(&self, name: &str) -> String { format!("{}data\\{name}", self.base) }
+
+    /* ---- what is kept ---- */
+
+    fn restore(&mut self) {
+        let Some(b) = unit::load("state") else { return };
+        for l in String::from_utf8_lossy(&b).lines() {
+            let mut f = l.split('\t');
+            let (what, v) = (f.next().unwrap_or(""), f.next().unwrap_or(""));
+            let n = v.parse::<i32>().unwrap_or(0);
+            match what {
+                "volume" => self.eq.volume = n.clamp(0, 255), "balance" => self.eq.balance = n.clamp(-127, 127), "eq" => self.eq.on = n != 0, "preamp" => self.eq.preamp = n.clamp(-127, 127),
+                "bands" => for (b, v) in self.eq.bands.iter_mut().zip(v.split(' ')) { *b = v.parse().unwrap_or(0).clamp(-127, 127) },
+                "shuffle" => self.shuffle = n != 0, "repeat" => self.repeat = n, "theme" => self.theme = n.max(0) as usize, "current" => self.current = n.max(0) as usize, "at" => self.resume = n.max(0) as u32,
+                "song" if !v.is_empty() && self.tracks.len() < SONGS => { let t = f.next().unwrap_or(""); self.tracks.push(Track { path: v.into(), title: if t.is_empty() { bare(v) } else { t.into() }, known: true }) }
+                _ => {}
+            }
+        }
+        self.current = self.current.min(self.tracks.len().saturating_sub(1));
+        log(&format!("{} songs from the last time", self.tracks.len()));
+    }
+    fn keep(&mut self) {
+        let e = &self.eq;
+        let mut s = format!("volume\t{}\nbalance\t{}\neq\t{}\npreamp\t{}\nbands\t", e.volume, e.balance, e.on as i32, e.preamp);
+        for b in e.bands { let _ = write!(s, "{b} "); }
+        let at = if self.id > 0 { player::AT.load(Relaxed) } else { self.resume };
+        let _ = writeln!(s, "\nshuffle\t{}\nrepeat\t{}\ntheme\t{}\ncurrent\t{}\nat\t{at}", self.shuffle as i32, self.repeat, self.theme, self.current);
+        for t in &self.tracks { let _ = writeln!(s, "song\t{}\t{}", t.path, t.title); }
+        unit::later("state", s.into_bytes());
+        self.dirty = false;
+    }
+
+    /* ---- the skin ---- */
+
+    /// Opens the kept skin, or first copies the one at `from` beside the settings: the stick may be gone the next time
+    fn wear(&mut self, from: Option<String>) {
+        if self.loading { return }
+        self.loading = true;
+        let (kept, trying, new) = (self.data("skin.wal"), self.data("trying-skin"), from.is_some());
+        let place = unsafe { &*tile_place() };
+        let (w, h) = (if place.w > 0 { place.w } else { 748 }, if place.h > 0 { place.h } else { 856 });
+        let work = move |_: &unit::Line| {
+            let mut archives = Vec::new();
+            let bytes = match &from { Some(p) => disk::head(p, SKIN + 1), None => disk::head(&kept, SKIN + 1) };
+            let some = bytes.is_some();
+            let mut trouble = "The skin cannot be read";
+            if let Some(b) = bytes.filter(|b| b.len() <= SKIN) {
+                let copy = new.then(|| b.clone());
+                match wal::Wal::open(b) {
+                    Ok(w) if w.has("skin.xml") => { if let Some(c) = copy { if !disk::write(&kept, &c) { disk::delete(&kept) } } archives.push(w) }
+                    Ok(_) => trouble = "Not a Winamp3 skin: it has no skin.xml", Err(_) => trouble = "Not a Winamp3 skin",
+                }
+            }
+            if new && archives.is_empty() { return Err(trouble) }
+            if !new && some && archives.is_empty() { disk::delete(&kept) }
+            if !archives.is_empty() { let n = if new { 0 } else { disk::head(&trying, 8).map_or(0, |b| b.len()) }; disk::write(&trying, &b"111111111"[..n + 1]); }
+            let Ok(own) = wal::Wal::open(include_bytes!("../build/base.wal").to_vec()) else { return Err("VolvAmp's own skin is damaged") };
+            archives.push(own);
+            let mut s = skin::Skin::load(archives);
+            if let Ok(f) = ab_glyph::FontVec::try_from_vec(include_bytes!("../fonts/LiberationSans-Regular.ttf").to_vec()) { s.fonts.insert("default".into(), skin::Letters::Outline(f)); }
+            Ok(Moved(Gui::new(s, w, h)))
+        };
+        let since = unsafe { GetTickCount() };
+        let begun = unit::background(work, move |n| if let News::Done(r) = n { app(|a| {
+            a.loading = false;
+            match r {
+                Ok(Moved(g)) => {
+                    log(&format!("skin: {} objects, {} scripts, {} themes, {} windows, {} functions missing, {} ms", g.nodes.len(), g.programs.len(), g.skin.themes.len(), g.windows.len(), g.complaints.len(), unsafe { GetTickCount() }.wrapping_sub(since)));
+                    a.dress(g, new)
+                }
+                Err(e) => { log("the skin is refused"); a.say(e) }
+            }
+        }) });
+        if begun.is_none() { self.loading = false; log("no thread for the skin") }
+    }
+    fn dress(&mut self, mut g: Gui, new: bool) {
+        if new { self.theme = 0 }
+        if self.theme < g.skin.themes.len() { g.skin.set_theme(self.theme) }
+        g.state.volume = self.eq.volume; g.state.balance = self.eq.balance; g.state.eq_on = self.eq.on; g.state.preamp = self.eq.preamp; g.state.bands = self.eq.bands;
+        const LIST: &str = "{45F3F7C1-A6F3-4EE6-A15E-125E92FC3F8D}";
+        let (s, r) = (g.things.attr(LIST, "shuffle"), g.things.attr(LIST, "repeat"));
+        g.set_attr(s, if self.shuffle { "1" } else { "0" });
+        g.set_attr(r, &self.repeat.to_string());
+        g.wishes.clear();
+        self.gui = Some(g);
+        self.new_since = 1;
+        self.show_songs();
+        self.show_files();
+        self.name_song();
+    }
+    fn say(&mut self, note: &str) { if let Some(g) = &mut self.gui { g.state.note = note.into(); g.state.info = note.into(); g.changed = true } }
+
+    /* ---- the list ---- */
+
+    fn show_songs(&mut self) {
+        let Some(g) = &mut self.gui else { return };
+        g.state.songs = self.tracks.iter().map(|t| Song { title: t.title.clone(), ms: 0 }).collect();
+        g.state.current = self.current;
+        g.changed = true;
+    }
+    fn name_song(&mut self) {
+        let t = self.tracks.get(self.current).map_or("VolvAmp".into(), |t| t.title.clone());
+        if let Some(g) = &mut self.gui { g.state.current = self.current; g.titled(&t) }
+    }
+    fn add(&mut self, paths: Vec<String>) {
+        for p in paths { if self.tracks.len() < SONGS && !self.tracks.iter().any(|t| t.path == p) { self.tracks.push(Track { title: bare(&p), path: p, known: false }) } }
+        self.show_songs();
+        self.dirty = true;
+    }
+    /// The names in the files, a few at a time
+    fn read_tags(&mut self) {
+        if self.reading { return }
+        let some: Vec<String> = self.tracks.iter().filter(|t| !t.known).take(12).map(|t| t.path.clone()).collect();
+        if some.is_empty() { return }
+        self.reading = true;
+        let begun = unit::background(move |_| some.into_iter().map(|p| { let t = disk::head(&p, 128 << 10).and_then(|b| tags::title(&b)); (p, t) }).collect::<Vec<_>>(), |n| if let News::Done(r) = n { app(|a| {
+            a.reading = false;
+            for (p, title) in r { if let Some(t) = a.tracks.iter_mut().find(|t| t.path == p) { t.known = true; if let Some(n) = title { t.title = n } } }
+            a.show_songs();
+            a.name_song();
+            a.dirty = true;
+        }) });
+        if begun.is_none() { self.reading = false }
+    }
+
+    /* ---- the files ---- */
+
+    fn show_files(&mut self) {
+        let Some(g) = &mut self.gui else { return };
+        g.state.folder = self.folder.clone();
+        let mut e: Vec<Entry> = self.files.iter().map(|f| Entry { name: f.name.clone(), folder: f.folder }).collect();
+        if self.folder.is_empty() { e.push(Entry { name: OWN.into(), folder: false }) }
+        g.state.note = if e.is_empty() { "No music and no skins here".into() } else { String::new() };
+        g.state.entries = e;
+        g.changed = true;
+    }
+    fn look(&mut self, folder: String) {
+        if self.listing { return }
+        self.listing = true;
+        let f = folder.clone();
+        let begun = unit::background(move |_| {
+            if f.is_empty() { let s = disk::sticks(); let many = s.len() > 1; return s.iter().enumerate().map(|(i, _)| disk::Item { name: if many { format!("USB stick {}", i + 1) } else { "USB stick".into() }, folder: true, size: 0 }).collect() }
+            let mut l = disk::list(&format!("{f}\\*"));
+            l.retain(|i| i.folder || is_song(&i.name) || ends(&i.name, &[".wal"]));
+            l
+        }, move |n| if let News::Done(l) = n { app(|a| { a.listing = false; a.folder = folder.clone(); a.files = l; a.show_files() }) });
+        if begun.is_none() { self.listing = false }
+    }
+    fn open(&mut self, i: usize) {
+        if self.folder.is_empty() {
+            if i == self.files.len() { disk::delete(&self.data("skin.wal")); self.theme = 0; self.wear(None); return }
+            if let Some(s) = disk::sticks().into_iter().nth(i) { self.look(s) }
+            return
+        }
+        let Some(f) = self.files.get(i) else { return };
+        let (path, folder, name) = (format!("{}\\{}", self.folder, f.name), f.folder, f.name.clone());
+        if folder { return self.look(path) }
+        if ends(&name, &[".wal"]) { self.say("Opening the skin"); return self.wear(Some(path)) }
+        self.add(vec![path.clone()]);
+        if let Some(n) = self.tracks.iter().position(|t| t.path == path) { self.play(n, 0, false) }
+    }
+    /// All songs in the open folder and the folders in it
+    fn add_all(&mut self) {
+        if self.folder.is_empty() || self.listing { return }
+        self.listing = true;
+        let from = self.folder.clone();
+        let begun = unit::background(move |_| {
+            let (mut all, mut open) = (Vec::new(), vec![(from, 0)]);
+            while let Some((f, deep)) = open.pop() {
+                let l = disk::list(&format!("{f}\\*"));
+                for i in l.iter().filter(|i| !i.folder && is_song(&i.name)) { all.push(format!("{f}\\{}", i.name)) }
+                if deep < 6 { for i in l.iter().rev().filter(|i| i.folder) { open.push((format!("{f}\\{}", i.name), deep + 1)) } }
+                if all.len() >= SONGS { break }
+            }
+            all
+        }, |n| if let News::Done(l) = n { app(|a| {
+            a.listing = false;
+            log(&format!("{} songs found", l.len()));
+            let first = a.tracks.len();
+            a.add(l);
+            if let Some(g) = &mut a.gui { g.browsing = false }
+            if a.wanted == Playing::Stopped && a.tracks.len() > first { a.play(first, 0, false) }
+        }) });
+        if begun.is_none() { self.listing = false }
+    }
+
+    /* ---- playing ---- */
+
+    fn play(&mut self, n: usize, at: u32, paused: bool) {
+        let Some(t) = self.tracks.get(n) else { return };
+        self.id += 1;
+        player::order(Order::Play { path: t.path.clone(), id: self.id, at, paused });
+        self.current = n;
+        self.resume = 0;
+        self.wanted = if paused { Playing::Paused } else { Playing::Playing };
+        self.name_song();
+        self.dirty = true;
+    }
+    fn stop(&mut self) { player::order(Order::Stop); self.wanted = Playing::Stopped }
+    /// by: 1 or -1; own: the song has ended by itself
+    fn step(&mut self, by: i32, own: bool) {
+        let all = self.tracks.len();
+        if all == 0 { return }
+        if own && self.repeat == -1 { return self.play(self.current, 0, false) }
+        let next = if self.shuffle && by > 0 && all > 1 {
+            self.seed ^= self.seed << 13; self.seed ^= self.seed >> 17; self.seed ^= self.seed << 5;
+            (self.current + 1 + self.seed as usize % (all - 1)) % all
+        } else {
+            let n = self.current as i32 + by;
+            if own && n as usize >= all && self.repeat == 0 { return self.stop() }
+            n.rem_euclid(all as i32) as usize
+        };
+        self.play(next, 0, self.wanted == Playing::Paused)
+    }
+    fn wish(&mut self, w: Wish) {
+        match w {
+            Wish::Play => match self.wanted { Playing::Paused if self.id > 0 => { player::order(Order::Resume); self.wanted = Playing::Playing } _ if self.tracks.is_empty() => { if let Some(g) = &mut self.gui { g.act("EJECT", "", 0) } } _ => { self.failures = 0; self.play(self.current, self.resume, false) } },
+            Wish::Pause => match self.wanted { Playing::Playing => { player::order(Order::Pause); self.wanted = Playing::Paused } Playing::Paused => self.wish(Wish::Play), _ => {} },
+            Wish::Stop => self.stop(),
+            Wish::Next => { self.failures = 0; if self.wanted == Playing::Stopped { self.choose(1) } else { self.step(1, false) } }
+            Wish::Previous => { self.failures = 0; if self.wanted == Playing::Stopped { self.choose(-1) } else if player::AT.load(Relaxed) > 4000 { player::order(Order::Seek(0)) } else { self.step(-1, false) } }
+            Wish::Eject => { let f = take(&mut self.folder); self.look(f) }
+            Wish::Seek(ms) => if self.wanted != Playing::Stopped { player::order(Order::Seek(ms)) },
+            Wish::Volume(v) => { self.eq.volume = v; self.dirty = true } Wish::Balance(v) => { self.eq.balance = v; self.dirty = true }
+            Wish::Equaliser => { if let Some(g) = &self.gui { self.eq.on = g.state.eq_on; self.eq.preamp = g.state.preamp; self.eq.bands = g.state.bands } self.dirty = true }
+            Wish::Song(n) => { self.failures = 0; self.play(n, 0, false) }
+            Wish::Open(n) => { self.failures = 0; self.open(n) }
+            Wish::Up => { let up = if self.folder.matches('\\').count() > 1 { self.folder.rsplit_once('\\').map_or("", |f| f.0).into() } else { String::new() }; self.look(up) }
+            Wish::Shuffle(on) => { self.shuffle = on; self.dirty = true } Wish::Repeat(n) => { self.repeat = n; self.dirty = true } Wish::Theme(n) => { self.theme = n; self.dirty = true }
+            Wish::Remove(n) => if n < self.tracks.len() { self.tracks.remove(n); if n < self.current { self.current -= 1 } self.current = self.current.min(self.tracks.len().saturating_sub(1)); self.show_songs(); self.dirty = true },
+            Wish::Clear => { self.stop(); self.tracks.clear(); self.current = 0; self.resume = 0; self.show_songs(); self.name_song(); self.dirty = true }
+            Wish::AddAll => { self.failures = 0; self.add_all() }
+            Wish::Crossfade(_) => {}
+        }
+    }
+    /// Another song while nothing plays: it is only chosen
+    fn choose(&mut self, by: i32) { let all = self.tracks.len() as i32; if all > 0 { self.current = (self.current as i32 + by).rem_euclid(all) as usize; self.resume = 0; self.name_song(); self.dirty = true } }
+
+    fn follow_player(&mut self) {
+        if self.wanted != Playing::Stopped && player::ID.load(Relaxed) == self.id {
+            if player::ENDED.swap(0, Acquire) == self.id { self.failures = 0; self.step(1, true) }
+            else if player::FAILED.swap(0, Acquire) == self.id {
+                self.failures += 1;
+                log("a song cannot be played");
+                if self.failures < self.tracks.len().min(20) && self.repeat != -1 { self.step(1, true) } else { self.stop(); }
+                self.say("This song cannot be played");
+            }
+        }
+        let mine = player::ID.load(Relaxed) == self.id && self.id > 0 && self.wanted != Playing::Stopped;
+        let Some(g) = &mut self.gui else { return };
+        let taken = mine && player::STATE.load(Acquire) == player::TAKEN;
+        let show = if taken { Playing::Paused } else { self.wanted };
+        if show != g.state.playing { g.played(show) }
+        let get = |v: &core::sync::atomic::AtomicU32| if mine { v.load(Relaxed) } else { 0 };
+        let (at, length, kbps, khz, channels) = (if mine { get(&player::AT) } else { self.resume }, get(&player::LENGTH), get(&player::KBPS), get(&player::RATE) / 1000, get(&player::CHANNELS));
+        g.state.at = at;
+        if (length, kbps, khz, channels) != (g.state.length, g.state.kbps, g.state.khz, g.state.channels) {
+            (g.state.length, g.state.kbps, g.state.khz, g.state.channels) = (length, kbps, khz, channels);
+            g.state.info = if mine { format!("{kbps} kbps {khz} kHz {}", if channels > 1 { "stereo" } else { "mono" }) } else { String::new() };
+        }
+        let b = if show == Playing::Playing { player::bars() } else { [0; 22] };
+        g.state.bars.copy_from_slice(&b[..20]);
+        g.state.loud.copy_from_slice(&b[20..]);
+    }
+
+    fn beat(&mut self) {
+        let now = unsafe { GetTickCount() };
+        let passed = now.wrapping_sub(take(&mut self.at));
+        self.at = now;
+        self.beat = self.beat.wrapping_add(1);
+        for k in take(&mut self.keys) {
+            // the buttons beside the knob and on the wheel, by Qt's numbers
+            match k { 0x0100_0080 => self.wish(if self.wanted == Playing::Playing { Wish::Pause } else { Wish::Play }), 0x0100_0085 => self.wish(Wish::Pause), 0x0100_0086 => self.wish(if self.wanted == Playing::Playing { Wish::Pause } else { Wish::Play }), 0x0100_0083 => self.wish(Wish::Next), 0x0100_0082 => self.wish(Wish::Previous), 0x0100_0081 => self.wish(Wish::Stop), _ => {} }
+        }
+        self.follow_player();
+        let shown = unsafe { tile_shown() } != 0;
+        let p = unsafe { &*tile_place() };
+        let high = if p.state == 4 { p.h } else { p.h - BAR };
+        if let Some(g) = &mut self.gui {
+            if shown && p.w > 0 && high > 0 {
+                g.resize(p.w, high);
+                for (what, x, y) in take(&mut self.touches) { let (x, y) = (x - p.x, y - p.y); match what { 0 => g.press(x, y), 1 => g.drag(x, y), 2 => { g.drag(x, y); g.release() } _ => g.cancel() } }
+                g.pass(passed);
+                if self.owed == 0 || now.wrapping_sub(self.owed) > 500 { g.draw() }
+                let mut fresh = false;
+                for i in 0..2 {
+                    match g.views.get_mut(i) {
+                        Some(v) => { let (a, b) = (v.part, v.place); fresh |= v.fresh; unsafe { screen_view(i as i32, v.picture.px.as_ptr(), v.w, v.h, [a.x, a.y, a.w, a.h].as_ptr(), [b.x + p.x, b.y + p.y, b.w, b.h].as_ptr(), v.fresh as i32) } v.fresh = false }
+                        None => unsafe { screen_view(i as i32, core::ptr::null(), 0, 0, [0; 4].as_ptr(), [0; 4].as_ptr(), 0) },
+                    }
+                }
+                if fresh {
+                    self.owed = now | 1;
+                    unsafe { tile_redraw() }
+                    // ten seconds on the screen without an end: the skin is good
+                    if self.new_since > 0 { self.new_since += 1; if self.new_since == 100 { self.new_since = 0; disk::delete(&format!("{}data\\trying-skin", self.base)) } }
+                }
+            } else { self.touches.clear() }
+        }
+        let wishes: Vec<Wish> = self.gui.as_mut().map_or(Vec::new(), |g| g.wishes.drain(..).collect());
+        for w in wishes { self.wish(w) }
+        if self.eq_sent != Some(self.eq) { self.eq_sent = Some(self.eq); player::order(Order::Tone(self.eq)) }
+        if self.beat % 50 == 0 {
+            let n = disk::sticks().len();
+            if n != self.sticks { self.sticks = n; if self.folder.is_empty() || n == 0 { self.look(String::new()) } }
+            self.read_tags();
+            if self.dirty { self.keep() }
+        }
+    }
+}

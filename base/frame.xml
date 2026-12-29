@@ -1,0 +1,35 @@
+<!-- SPDX-License-Identifier: MIT. The frames that skins expect Winamp to have; content goes into volvamp.content (src/gui.rs) -->
+<groupdef id="volvamp.content"/>
+<groupdef id="wasabi.standardframe.statusbar" xuitag="Wasabi:StandardFrame:Status" background="wasabi.frame.basetexture">
+  <layer id="window.top" x="0" y="0" w="0" relatw="1" h="15" image="va.title"/>
+  <layer id="window.left" x="0" y="15" h="-15" relath="1" image="va.edge"/>
+  <layer id="window.right" x="-5" relatx="1" y="15" h="-15" relath="1" image="va.edge"/>
+  <layer id="window.bottom" x="0" y="-5" relaty="1" w="0" relatw="1" image="va.edge"/>
+  <text id="window.titlebar.title" x="34" y="1" w="-80" relatw="1" h="13" fontsize="13" align="center" color="220,220,225"/>
+  <group id="volvamp.content" x="5" y="15" w="-10" relatw="1" h="-36" relath="1"/>
+</groupdef>
+<groupdef id="wasabi.standardframe.nostatusbar" xuitag="Wasabi:StandardFrame:NoStatus" background="wasabi.frame.basetexture">
+  <layer id="window.top" x="0" y="0" w="0" relatw="1" h="15" image="va.title"/>
+  <layer id="window.left" x="0" y="15" h="-15" relath="1" image="va.edge"/>
+  <layer id="window.right" x="-5" relatx="1" y="15" h="-15" relath="1" image="va.edge"/>
+  <layer id="window.bottom" x="0" y="-5" relaty="1" w="0" relatw="1" image="va.edge"/>
+  <text id="window.titlebar.title" x="34" y="1" w="-80" relatw="1" h="13" fontsize="13" align="center" color="220,220,225"/>
+  <group id="volvamp.content" x="5" y="15" w="-10" relatw="1" h="-20" relath="1"/>
+</groupdef>
+<groupdef id="wasabi.standardframe.modal" xuitag="Wasabi:StandardFrame:Modal" background="wasabi.frame.basetexture">
+  <layer id="window.top" x="0" y="0" w="0" relatw="1" h="15" image="va.title"/>
+  <layer id="window.left" x="0" y="15" h="-15" relath="1" image="va.edge"/>
+  <layer id="window.right" x="-5" relatx="1" y="15" h="-15" relath="1" image="va.edge"/>
+  <layer id="window.bottom" x="0" y="-5" relaty="1" w="0" relatw="1" image="va.edge"/>
+  <text id="window.titlebar.title" x="34" y="1" w="-80" relatw="1" h="13" fontsize="13" align="center" color="220,220,225"/>
+  <group id="volvamp.content" x="5" y="15" w="-10" relatw="1" h="-20" relath="1"/>
+</groupdef>
+<groupdef id="wasabi.standardframe.static" xuitag="Wasabi:StandardFrame:Static" background="wasabi.frame.basetexture">
+  <layer id="window.top" x="0" y="0" w="0" relatw="1" h="15" image="va.title"/>
+  <layer id="window.left" x="0" y="15" h="-15" relath="1" image="va.edge"/>
+  <layer id="window.right" x="-5" relatx="1" y="15" h="-15" relath="1" image="va.edge"/>
+  <layer id="window.bottom" x="0" y="-5" relaty="1" w="0" relatw="1" image="va.edge"/>
+  <text id="window.titlebar.title" x="34" y="1" w="-80" relatw="1" h="13" fontsize="13" align="center" color="220,220,225"/>
+  <group id="volvamp.content" x="5" y="15" w="-10" relatw="1" h="-20" relath="1"/>
+</groupdef>
+<groupdef id="wasabi.panel"/>

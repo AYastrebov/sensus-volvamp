@@ -1,0 +1,17 @@
+{
+  "tint": "#d7bfff", "ink": "#25124a", "accent": "#5a34a8",
+  "headline": "VolvAmp for your Volvo's Sensus screen",
+  "lead": "A music player that wears Winamp3 skins.",
+  "hero": {"image": "icons/tile.png", "alt": "The icon of VolvAmp"},
+  "does": [
+    "Plays MP3, FLAC and WAV files from a USB stick, also while another app is on the screen.",
+    "Opens Winamp3 skins (`.wal`) from the stick as they are, with their colour themes and scripts.",
+    "Has a skin of its own. Other skins are not included."
+  ],
+  "know": [
+    "**No car has run it yet.** It has run in a simulator and an emulator on a PC only."
+  ],
+  "shots": [],
+  "car": {"3.2": "No report yet", "3.0 and 3.1": "No report yet"},
+  "licence": "MIT"
+}

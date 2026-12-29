@@ -1,0 +1,40 @@
+# VolvAmp
+
+A tile app for Volvo Sensus head units (IHU): Windows CE 7 on ARM, Qt 5.1.0, 768x1024 portrait. PackageID `0x000000BE`: never change it.
+**Read `kit/AGENTS.md` first**: the kit (`kit/`, a pinned submodule of sensus-kit) has the view program, the build, the simulator, and the rules that keep a unit working. They hold here.
+
+## Layout
+
+- `qml/main.qml`: the page. `import QtQuick 2.0` and ES5 only. `Button.qml` comes from `kit/qml`; a file of the same name here would replace it.
+- `src/`: the Rust side, `no_std`. `lib.rs` joins all of it: the kit's moments, the list, the files, what is kept in `data\`. `player.rs` plays on a thread of its own; `tone.rs` equaliser, volume, bars; `tags.rs`, `disk.rs`, `heap.rs` (small pieces of memory come from a pool).
+- The skin engine, also in `src/` and free of the unit: `wal.rs` (zip), `png.rs`, `xml.rs`, `skin.rs` (pictures, fonts, colour themes), `gui.rs` (objects, layout, drawing, touch), `maki.rs` and `script.rs` (compiled scripts), `names.rs` (argument counts, generated). Every byte of a skin comes from a stranger: no index, sum or loop without a limit.
+- `host/`: C. `screen.c` puts the windows on the screen with OpenGL, `sound.c` is the car's music output, `decode.c` the formats, `data.c` the files of `data\`; `page.def` names the page's signals.
+- `base/` and `tools/make-base.py`: VolvAmp's own skin, which is also what other skins fall back on. `make` packs it into the program.
+- `tests/pc`: the engine on the PC. Build it from another folder (`cd / && cargo build --release --manifest-path ...`), for `.cargo/config.toml` here is the unit's. Its `src/main.rs` has the steps: `pc BASE.wal SKIN.wal OUT play wait:1000 tap:eq shot:name same`.
+- `app.conf`: name, ID and version, for the manifest and the program.
+- `tests/run.py`: the program in the simulator and the page in the PC's Qt, with `kit/sim/ihu_app.py`.
+- `site/page.json`: the texts and pictures of the landing page, which `kit/tools/ihu-site.py` makes with `app.conf` and GitHub serves on each push to `main` (`.github/workflows/pages.yml`). `make site` makes it in `build/site`. Keep it true to the README: what it does, and what has run in a car.
+- `kit/`: never edit it here. Change the kit in its own repository, then move the pin: `git -C kit fetch && git -C kit checkout <commit> && git add kit`.
+
+## Rules of this app
+
+- **No skin of anybody else in this repository**, nor a picture of one, nor art of Nullsoft: their licences do not allow it. Try real skins from outside.
+- **MIT**: nothing from sensus-nes, which is GPL-2.0.
+- Draw little. `soil(node)` for what looks different, `changed = true` only when much does; the step `same` compares both ways.
+- A skin that ends the app twice while it is new is dropped (`data\trying-skin`): keep that.
+- The log has numbers only, never the name of a song, a file or a skin.
+
+## Build and test
+
+```sh
+git submodule update --init      # once per clone
+make test                        # every line must say PASS; ONLY="page kept" for some; pictures in build/test
+make test KIT=../sensus-kit      # against a kit that is being changed
+make run                         # by hand in the simulator
+```
+
+A pass says nothing about a car: say "simulator only" of a version until somebody reports a run in a car, with the IHU version.
+
+## Release
+
+`kit/skills/sensus-kit/scripts/release.py` has the steps and checks them: version in `app.conf`, `CHANGELOG.md`, tests, a tag `v<VersionName>`, the package. Ask the maintainer before a tag is pushed or a package goes to the store.

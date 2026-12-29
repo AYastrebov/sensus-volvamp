@@ -1,0 +1,13 @@
+[package]
+name = "pc"
+version = "0.0.0"
+edition = "2021"
+publish = false
+[dependencies]
+miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
+ab_glyph = { version = "0.2", default-features = false, features = ["libm"] }
+libm = "0.2"
+[profile.release]
+debug-assertions = true
+overflow-checks = true
+[workspace]

@@ -36,6 +36,10 @@ def run(name, taps, args, stick=True, before=None, songs=HERE / 'music'):
         if stick:
             shutil.copytree(songs, root / 'UH1', dirs_exist_ok=True)
             shutil.copy(SKIN, root / 'UH1/test.wal')
+        # as an installation leaves it
+        there = app.data(name).parent / 'app/qml'
+        there.mkdir(parents=True, exist_ok=True)
+        shutil.copy(app.pkg / 'qml/demo.mp3', there)
         if before: before(app.data(name))
     touch = ' '.join(f'--signal {t},touched,0,{x},{y} --signal {t + 0.1:.2f},touched,2,{x},{y}' for t, x, y in taps)
     log, bad, _ = app.unit(name, f'--state 0.3,4 {touch} {args}', fill)
@@ -197,8 +201,19 @@ def tile():
     """the open tile: large buttons of its own over any skin; play without songs opens the files on the full screen"""
     log, bad, _ = run('tile', ALL, '--state 7,3 --signal 9,touched,0,300,810 --signal 9.1,touched,2,300,810 --signal 11,touched,0,660,810 --signal 11.1,touched,2,660,810 --exit-after 12')
     if len(seconds(log)) != 1 or 'asking for full screen' not in log: bad.append(f'one pause and then the full screen: {seconds(log)}')
-    log, more, _ = run('tile-2', [], '--state 2,3 --signal 4,touched,0,300,810 --signal 4.1,touched,2,300,810 --exit-after 5')
+    log, more, _ = run('tile-2', [(3, *ADD_ALL)], '--state 4,3 --signal 6,touched,0,300,810 --signal 6.1,touched,2,300,810 --exit-after 8')      # Clear, in that place
     return bad + more + lacks(log, 'asking for full screen')
+
+
+def demo():
+    """a first start without a stick: play plays the song of the package. Once there is a song of the user's it leaves the list"""
+    log, bad, folder = run('demo', [], '--state 3,3 --signal 4,touched,0,300,810 --signal 4.1,touched,2,300,810 --exit-after 8', False)
+    bad += lacks(log, 'device 44 at 44100')
+    names = [ln[2] for ln in state(folder) if ln[0] == 'song']
+    if names != ['Emma M. Andersson - Megasong']: bad.append(f'the songs are {names}')
+    log, more, folder = run('demo', OPEN + [(5, *ROW(1))], '--exit-after 10')
+    names = [ln[2] for ln in state(folder) if ln[0] == 'song']
+    return bad + more + [f'then they are {names}'] * (names != ['Tester - Sine One'])
 
 
 def seek():
@@ -287,7 +302,8 @@ def page():
 
 def build():
     """the PC's side of the engine; from another folder, for .cargo/config.toml here is the unit's"""
-    p = subprocess.run(['cargo', 'build', '--release', '-q', '--manifest-path', HERE / 'pc/Cargo.toml'], cwd='/', capture_output=True, text=True)
+    rust = re.search(r'channel = "(.+)"', (HERE.parent / 'rust-toolchain.toml').read_text())[1]      # GitHub's machine has this one only
+    p = subprocess.run(['cargo', 'build', '--release', '-q', '--manifest-path', HERE / 'pc/Cargo.toml'], cwd='/', capture_output=True, text=True, env={**os.environ, 'RUSTUP_TOOLCHAIN': rust})
     if p.returncode: sys.exit(p.stderr)
     subprocess.run([sys.executable, HERE / 'make-skin.py', SKIN], check=True)
 
@@ -295,7 +311,7 @@ def build():
 build()
 # these take all the processor's cores: beside them the simulators would be too slow for the touches
 results = {f.__name__: f() for f in (engine, damaged, songs, headers, huge) if not app.only or f.__name__ in app.only}
-results.update(app.together({f.__name__: f for f in (strange, moved, again, plays, buttons, tile, seek, radio, refused, hidden, skin, bad_skin, kept)}))
+results.update(app.together({f.__name__: f for f in (strange, moved, again, plays, buttons, tile, demo, seek, radio, refused, hidden, skin, bad_skin, kept)}))
 results.update(app.usual())
 if not app.only or 'page' in app.only: results['page'] = page()     # last and here: Qt wants the first thread
 app.report(results)

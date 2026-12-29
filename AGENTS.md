@@ -15,12 +15,14 @@ A tile app for Volvo Sensus head units (IHU): Windows CE 7 on ARM, Qt 5.1.0, 768
 - `pc songs whole|fuzz|write|raw`: music files on the PC (`tests/pc/src/songs.rs`). `tests/songs.txt` has the sum of the sound of each file in `tests/damage` and `tests/music`: it changes only when a decoder is meant to sound different. The PC counts in 64 bits and the unit in 32: the test `strange` plays damaged songs in the unit's own program.
 - `app.conf`: name, ID and version, for the manifest and the program.
 - `tests/run.py`: the program in the simulator and the page in the PC's Qt, with `kit/sim/ihu_app.py`.
+- `tests/shots.py` (`make shots`): the pictures for `images/`, only ever with the app's own skin.
 - `site/page.json`: the texts and pictures of the landing page, which `kit/tools/ihu-site.py` makes with `app.conf` and GitHub serves on each push to `main` (`.github/workflows/pages.yml`). `make site` makes it in `build/site`. Keep it true to the README: what it does, and what has run in a car.
 - `kit/`: never edit it here. Change the kit in its own repository, then move the pin: `git -C kit fetch && git -C kit checkout <commit> && git add kit`.
 
 ## Rules of this app
 
 - **No skin of anybody else in this repository**, nor a picture of one, nor art of Nullsoft: their licences do not allow it. Try real skins from outside.
+- Winamp's `demo.mp3` is not free either. Ours is `qml/demo.mp3` (CC0, `THIRD-PARTY.md`); it is in `qml/` because the kit packs that folder.
 - **MIT**: nothing from sensus-nes, which is GPL-2.0.
 - Pictures have a density (`Image.k`): places are in the units of the skin, drawing is in dots, letters are made at the size of the screen.
 - The open tile shows the window `va.tile` of `base/player.xml`, whatever the skin is.

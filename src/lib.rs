@@ -18,6 +18,7 @@ extern "C" {
     #[link_name = "ihu_x_Sleep"] fn Sleep(ms: u32);
     fn host_log(utf16: *const u16);
     fn host_fail() -> !;
+    fn tile_dir() -> *const u16;
     fn tile_base() -> *const u16;
     fn tile_place() -> *const Place;
     fn tile_shown() -> i32;
@@ -70,6 +71,9 @@ unsafe impl Send for Moved {}
 fn text(p: *const u16) -> String { let mut n = 0; unsafe { while *p.add(n) != 0 { n += 1 } String::from_utf16_lossy(core::slice::from_raw_parts(p, n)) } }
 fn ends(name: &str, with: &[&str]) -> bool { let n = name.to_lowercase(); with.iter().any(|w| n.ends_with(w)) }
 fn is_song(n: &str) -> bool { ends(n, &[".mp3", ".flac", ".wav"]) }
+/// The song that comes with the app: the list of a first start, and always to be found beside the sticks
+fn demo() -> String { text(unsafe { tile_dir() }) + "qml\\demo.mp3" }
+const DEMO: &str = "Demo song";
 fn bare(path: &str) -> String { let n = path.rsplit('\\').next().unwrap_or(path); n.rsplit_once('.').map_or(n, |n| n.0).into() }
 
 #[no_mangle] pub extern "C" fn on_start() {
@@ -126,7 +130,7 @@ impl App {
     /* ---- what is kept ---- */
 
     fn restore(&mut self) {
-        let Some(b) = unit::load("state") else { return };
+        let Some(b) = unit::load("state") else { return self.tracks.push(Track { path: demo(), title: DEMO.into(), known: false }) };
         for l in String::from_utf8_lossy(&b).lines() {
             let mut f = l.split('\t');
             let (what, v) = (f.next().unwrap_or(""), f.next().unwrap_or(""));
@@ -225,10 +229,16 @@ impl App {
         let t = self.tracks.get(self.current).map_or("VolvAmp".into(), |t| t.title.clone());
         if let Some(g) = &mut self.gui { g.state.current = self.current; g.titled(&t) }
     }
-    fn add(&mut self, paths: Vec<String>) {
+    /// -> the first new one
+    fn add(&mut self, paths: Vec<String>) -> usize {
+        // the demo makes room for the user's own music
+        let demo = demo();
+        if self.tracks.len() == 1 && self.tracks[0].path == demo && paths.iter().any(|p| *p != demo) { self.stop(); self.tracks.clear(); (self.current, self.resume) = (0, 0) }
+        let first = self.tracks.len();
         for p in paths { if self.tracks.len() < SONGS && !self.tracks.iter().any(|t| t.path == p) { self.tracks.push(Track { title: bare(&p), path: p, known: false }) } }
         self.show_songs();
         self.dirty = true;
+        first
     }
     /// The names in the files, a few at a time
     fn read_tags(&mut self) {
@@ -252,7 +262,7 @@ impl App {
         let Some(g) = &mut self.gui else { return };
         g.state.folder = self.folder.clone();
         let mut e: Vec<Entry> = self.files.iter().map(|f| Entry { name: f.name.clone(), folder: f.folder }).collect();
-        if self.folder.is_empty() { e.push(Entry { name: OWN.into(), folder: false }) }
+        if self.folder.is_empty() { e.extend([OWN, DEMO].map(|n| Entry { name: n.into(), folder: false })) }
         g.state.note = if e.is_empty() { "No music and no skins here".into() } else { String::new() };
         g.state.entries = e;
         g.changed = true;
@@ -272,6 +282,7 @@ impl App {
     fn open(&mut self, i: usize) {
         if self.folder.is_empty() {
             if i == self.files.len() { disk::delete(&self.data("skin.wal")); self.theme = 0; self.wear(None); return }
+            if i > self.files.len() { return self.play_file(demo()) }
             if let Some(s) = disk::sticks().into_iter().nth(i) { self.look(s) }
             return
         }
@@ -279,6 +290,9 @@ impl App {
         let (path, folder, name) = (format!("{}\\{}", self.folder, f.name), f.folder, f.name.clone());
         if folder { return self.look(path) }
         if ends(&name, &[".wal"]) { self.say("Opening the skin"); return self.wear(Some(path)) }
+        self.play_file(path)
+    }
+    fn play_file(&mut self, path: String) {
         self.add(vec![path.clone()]);
         if let Some(n) = self.tracks.iter().position(|t| t.path == path) { self.play(n, 0, false) }
     }
@@ -299,8 +313,7 @@ impl App {
         }, |n| if let News::Done(l) = n { app(|a| {
             a.listing = false;
             log(&format!("{} songs found", l.len()));
-            let first = a.tracks.len();
-            a.add(l);
+            let first = a.add(l);
             if let Some(g) = &mut a.gui { g.browsing = false }
             if a.wanted == Playing::Stopped && a.tracks.len() > first { a.play(first, 0, false) }
         }) });

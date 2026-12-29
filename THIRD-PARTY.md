@@ -42,6 +42,9 @@ Jordan Eldredge). `src/names.rs` is made from its object tables.
 
 How the car is asked for its sound was learnt from aaayd's Android Auto+. The way the picture is put over Qt's is from sensus-slint (MIT, the same author as this app).
 
+The demo song (`qml/demo.mp3`) is the first 45 seconds of "Megasong" by Emma M. Andersson, faded out and compressed again: https://opengameart.org/content/megasong,
+CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/). The author's note there: "This track has been released into the public domain as of January 2017."
+
 The font Liberation Sans, unchanged:
 
 Digitized data copyright (c) 2010 Google Corporation

@@ -1,39 +1,59 @@
-# VolvAmp for the Sensus
+# VolvAmp
 
-A music player that wears Winamp3 skins. For the Volvo Sensus head unit (IHU, Windows Embedded Compact 7 with Qt 5.1).
+A music player that wears Winamp3 skins, for Volvo Sensus head units (IHU, Windows Embedded Compact 7 with Qt 5.1). **No car has run it yet:** it was tried on a PC only, in a simulator and in an emulation of the head unit.
 
-**0.1.0-beta, simulator and emulator only.** Nobody has tried it in a car yet.
+**[A short tour is on its page](https://ayastrebov.github.io/sensus-volvamp/).**
 
 > [!CAUTION]
-> Unofficial software can damage the head unit; you use this at your own risk. Do not use it while driving.
+> Unofficial software can permanently damage a head unit. You use this at your own risk, and only while parked.
 
-## What it does
+| Player | Equaliser | Colours | Open tile |
+|---|---|---|---|
+| ![The player with its list](images/volvamp-player.png) | ![Ten bands and a preamp](images/volvamp-equaliser.png) | ![Four colour themes](images/volvamp-colours.png) | ![Four large buttons](images/volvamp-tile.png) |
+
+The pictures are from the simulator on a PC, with the app's own skin.
 
 - Plays MP3, FLAC and WAV files from a USB stick, one after the other, also while another app is on the screen. Shuffle, repeat, a ten-band equaliser.
 - Opens Winamp3 and Winamp 5 "modern" skins (`.wal`) as they are: layout, colour themes and scripts. The skin's player is as wide as the screen, its playlist or equaliser is below.
-- Has a skin of its own, for a start and for what another skin lacks.
+- On the home screen, the open tile has four large buttons, whatever the skin is.
+- When the radio or the phone takes the sound, the song waits and goes on by itself afterwards.
+- It does not go online. It cannot tell whether the car drives: **do not use it while driving.**
 
-**Skins are not included.** Those of Winamp belong to their owners. Put a `.wal` on the stick, open **Files**, and tap it; the app keeps a copy. "VolvAmp's own skin" in the list of the sticks goes back.
+A short demo song is in the list at the first start: "Megasong" by Emma M. Andersson. It leaves the list when you add your own music, and stays under **Files**.
+
+**Skins are not included.** Those of Winamp belong to their owners. Put a `.wal` on the stick, open **Files**, and tap it; the app keeps a copy. "VolvAmp's own skin", beside the sticks, goes back.
 
 ## What does not work, or not well
 
 - Four skins were tried: Winamp3's default, MMD3, CornerAmp Redux and Winamp Modern 5.66. Others may look wrong: some of a skin's script functions do nothing here. Video, media library, browser and menus are not there.
 - Classic skins (`.wsz`, Winamp 2) do not open.
 - The small buttons of some skins are hard to hit with a finger.
-- An MP3 with a changing bit rate and no index is placed only roughly when you touch the place bar.
-- There is a short gap between two songs. AAC, Ogg and WMA files are not played.
+- There is a short gap between two songs. AAC, Ogg, WMA and 32-bit FLAC files are not played.
+- An MP3 with a changing bit rate and no index is placed only roughly when you touch the place bar. The length of one that was joined from several is a guess.
+
+## Install
+
+With [Homebrew](https://github.com/aaayd/SPAppstore) on the unit: **Repositories**, **Add repository**, type `AYastrebov/sensus-apps`, **Add**. Then **Branch**, `beta`, and **Apps**, **VolvAmp**, **Install**, while parked. It is listed for the IHU 3.2.
+The package of each version is also on the [releases](../../releases) page, as the zip that Homebrew takes. [What changed in each version](CHANGELOG.md).
+Read [what to know first](https://github.com/AYastrebov/sensus-apps#readme), above all with an IHU 3.0 or 3.1.
+
+## If you try it in a car
+
+Please [say how it went](../../issues), with your IHU version. While parked: press play in the open tile and listen to the demo song, then the full screen, a song from a stick, and a skin. Then turn on the radio while a song plays, and turn it off again.
+The log is in `\HDD3\homebrew\logs\VolvAmp`, and with a USB stick plugged in while the app is open also on the stick, as `VolvAmp.log`. It has numbers only, never the name of a song, a file or a skin.
 
 ## Building
 
-Linux with clang, lld, llvm, make, uv and rustup; ImageMagick for the icons.
+On Linux, with clang, lld, llvm, make, Python 3, uv and rustup; ImageMagick for the icons. The view program, the build and the simulator are [sensus-kit](https://github.com/AYastrebov/sensus-kit), pinned in `kit/`:
 
-    git clone --recursive https://github.com/AYastrebov/sensus-volvamp
-    make test          builds, then runs it in the simulator: every line must say PASS
-    make run           by hand in the simulator
-    make dist          dist/: the package as a zip
-
-The build, the view program and the simulator are [sensus-kit](https://github.com/AYastrebov/sensus-kit), pinned in `kit/`.
+```sh
+git clone --recursive https://github.com/AYastrebov/sensus-volvamp
+make            # build/pkg, the package
+make test       # builds, then runs it in the simulator: every line must say PASS
+make run        # by hand in the simulator
+make dist       # dist/, the package as a zip
+```
 
 ## Licences
 
-This app: MIT, `LICENSE`. Other people's parts: `THIRD-PARTY.md`. Winamp is a trademark of its owner; this project has nothing to do with them.
+This app: MIT, [LICENSE](LICENSE). Other people's parts, with the demo song: [THIRD-PARTY.md](THIRD-PARTY.md). Winamp is a trademark of its owner; this project has nothing to do with them.

@@ -1,17 +1,46 @@
 {
-  "tint": "#d7bfff", "ink": "#25124a", "accent": "#5a34a8",
+  "tint": "#d7bfff",
+  "ink": "#25124a",
+  "accent": "#5a34a8",
   "headline": "VolvAmp for your Volvo's Sensus screen",
   "lead": "A music player that wears Winamp3 skins.",
-  "hero": {"image": "icons/tile.png", "alt": "The icon of VolvAmp"},
+  "hero": {
+    "image": "images/volvamp-player.png",
+    "alt": "The player with its own orange skin, playing the demo song"
+  },
   "does": [
-    "Plays MP3, FLAC and WAV files from a USB stick, also while another app is on the screen.",
+    "Plays MP3, FLAC and WAV files from a USB stick, also while another app is on the screen. Shuffle, repeat, a ten-band equaliser.",
     "Opens Winamp3 skins (`.wal`) from the stick as they are, with their colour themes and scripts.",
-    "Has a skin of its own. Other skins are not included."
+    "Large buttons in the open tile. When the radio or the phone takes the sound, the song waits and goes on afterwards.",
+    "Has a skin of its own and a demo song. Other skins are not included."
   ],
   "know": [
-    "**No car has run it yet.** It has run in a simulator and an emulator on a PC only."
+    "**No car has run it yet.** It was tried on a PC only, in a simulator and in an emulation of the head unit.",
+    "**Only while parked.** It cannot tell whether the car drives.",
+    "Four skins were tried; others may look wrong. Classic skins (`.wsz`) do not open.",
+    "It does not go online."
   ],
-  "shots": [],
-  "car": {"3.2": "No report yet", "3.0 and 3.1": "No report yet"},
-  "licence": "MIT"
+  "shots": [
+    {
+      "image": "images/volvamp-tile.png",
+      "alt": "The open tile with four large buttons",
+      "caption": "Open tile"
+    },
+    {
+      "image": "images/volvamp-equaliser.png",
+      "alt": "Ten bands and a preamp",
+      "caption": "Equaliser"
+    },
+    {
+      "image": "images/volvamp-colours.png",
+      "alt": "A list of four colour themes",
+      "caption": "Colours"
+    }
+  ],
+  "car": {
+    "3.2": "No report yet",
+    "3.0 and 3.1": "No report yet"
+  },
+  "licence": "MIT",
+  "credits": "Winamp is a trademark of its owner; this project has nothing to do with them."
 }

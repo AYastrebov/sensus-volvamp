@@ -3,32 +3,32 @@
   <layout id="normal" minimum_w="200" minimum_h="60"><component param="guid:pl" fitparent="1"/></layout>
 </container>
 <container id="colorthemes" name="Colours">
-  <layout id="normal" background="wasabi.frame.basetexture" minimum_w="384" maximum_w="384" minimum_h="160" maximum_h="160"><ColorThemes:List id="list" fitparent="1"/></layout>
+  <layout id="normal" background="wasabi.frame.basetexture" minimum_w="374" maximum_w="374" minimum_h="160" maximum_h="160"><ColorThemes:List id="list" fitparent="1"/></layout>
 </container>
 <container id="eq" name="Equaliser">
-  <layout id="normal" background="wasabi.frame.basetexture" minimum_w="384" maximum_w="384" minimum_h="180" maximum_h="180">
+  <layout id="normal" background="wasabi.frame.basetexture" minimum_w="374" maximum_w="374" minimum_h="180" maximum_h="180">
     <slider id="preamp" action="EQ_BAND" param="preamp" orientation="vertical" x="6" y="6" w="30" h="126" thumb="va.knob.eq" barmiddle="va.groove.up"/>
     <text x="2" y="136" w="38" h="14" align="center" fontsize="12" color="150,150,155" text="Pre"/>
-    <slider id="eq1" action="EQ_BAND" param="1" orientation="vertical" x="46" y="6" w="30" h="126" thumb="va.knob.eq" barmiddle="va.groove.up"/>
-    <text x="42" y="136" w="38" h="14" align="center" fontsize="12" color="150,150,155" text="60"/>
-    <slider id="eq2" action="EQ_BAND" param="2" orientation="vertical" x="80" y="6" w="30" h="126" thumb="va.knob.eq" barmiddle="va.groove.up"/>
-    <text x="76" y="136" w="38" h="14" align="center" fontsize="12" color="150,150,155" text="170"/>
-    <slider id="eq3" action="EQ_BAND" param="3" orientation="vertical" x="114" y="6" w="30" h="126" thumb="va.knob.eq" barmiddle="va.groove.up"/>
-    <text x="110" y="136" w="38" h="14" align="center" fontsize="12" color="150,150,155" text="310"/>
-    <slider id="eq4" action="EQ_BAND" param="4" orientation="vertical" x="148" y="6" w="30" h="126" thumb="va.knob.eq" barmiddle="va.groove.up"/>
-    <text x="144" y="136" w="38" h="14" align="center" fontsize="12" color="150,150,155" text="600"/>
-    <slider id="eq5" action="EQ_BAND" param="5" orientation="vertical" x="182" y="6" w="30" h="126" thumb="va.knob.eq" barmiddle="va.groove.up"/>
-    <text x="178" y="136" w="38" h="14" align="center" fontsize="12" color="150,150,155" text="1k"/>
-    <slider id="eq6" action="EQ_BAND" param="6" orientation="vertical" x="216" y="6" w="30" h="126" thumb="va.knob.eq" barmiddle="va.groove.up"/>
-    <text x="212" y="136" w="38" h="14" align="center" fontsize="12" color="150,150,155" text="3k"/>
-    <slider id="eq7" action="EQ_BAND" param="7" orientation="vertical" x="250" y="6" w="30" h="126" thumb="va.knob.eq" barmiddle="va.groove.up"/>
-    <text x="246" y="136" w="38" h="14" align="center" fontsize="12" color="150,150,155" text="6k"/>
-    <slider id="eq8" action="EQ_BAND" param="8" orientation="vertical" x="284" y="6" w="30" h="126" thumb="va.knob.eq" barmiddle="va.groove.up"/>
-    <text x="280" y="136" w="38" h="14" align="center" fontsize="12" color="150,150,155" text="12k"/>
-    <slider id="eq9" action="EQ_BAND" param="9" orientation="vertical" x="318" y="6" w="30" h="126" thumb="va.knob.eq" barmiddle="va.groove.up"/>
-    <text x="314" y="136" w="38" h="14" align="center" fontsize="12" color="150,150,155" text="14k"/>
-    <slider id="eq10" action="EQ_BAND" param="10" orientation="vertical" x="352" y="6" w="30" h="126" thumb="va.knob.eq" barmiddle="va.groove.up"/>
-    <text x="348" y="136" w="38" h="14" align="center" fontsize="12" color="150,150,155" text="16k"/>
+    <slider id="eq1" action="EQ_BAND" param="1" orientation="vertical" x="44" y="6" w="30" h="126" thumb="va.knob.eq" barmiddle="va.groove.up"/>
+    <text x="40" y="136" w="38" h="14" align="center" fontsize="12" color="150,150,155" text="60"/>
+    <slider id="eq2" action="EQ_BAND" param="2" orientation="vertical" x="77" y="6" w="30" h="126" thumb="va.knob.eq" barmiddle="va.groove.up"/>
+    <text x="73" y="136" w="38" h="14" align="center" fontsize="12" color="150,150,155" text="170"/>
+    <slider id="eq3" action="EQ_BAND" param="3" orientation="vertical" x="110" y="6" w="30" h="126" thumb="va.knob.eq" barmiddle="va.groove.up"/>
+    <text x="106" y="136" w="38" h="14" align="center" fontsize="12" color="150,150,155" text="310"/>
+    <slider id="eq4" action="EQ_BAND" param="4" orientation="vertical" x="143" y="6" w="30" h="126" thumb="va.knob.eq" barmiddle="va.groove.up"/>
+    <text x="139" y="136" w="38" h="14" align="center" fontsize="12" color="150,150,155" text="600"/>
+    <slider id="eq5" action="EQ_BAND" param="5" orientation="vertical" x="176" y="6" w="30" h="126" thumb="va.knob.eq" barmiddle="va.groove.up"/>
+    <text x="172" y="136" w="38" h="14" align="center" fontsize="12" color="150,150,155" text="1k"/>
+    <slider id="eq6" action="EQ_BAND" param="6" orientation="vertical" x="209" y="6" w="30" h="126" thumb="va.knob.eq" barmiddle="va.groove.up"/>
+    <text x="205" y="136" w="38" h="14" align="center" fontsize="12" color="150,150,155" text="3k"/>
+    <slider id="eq7" action="EQ_BAND" param="7" orientation="vertical" x="242" y="6" w="30" h="126" thumb="va.knob.eq" barmiddle="va.groove.up"/>
+    <text x="238" y="136" w="38" h="14" align="center" fontsize="12" color="150,150,155" text="6k"/>
+    <slider id="eq8" action="EQ_BAND" param="8" orientation="vertical" x="275" y="6" w="30" h="126" thumb="va.knob.eq" barmiddle="va.groove.up"/>
+    <text x="271" y="136" w="38" h="14" align="center" fontsize="12" color="150,150,155" text="12k"/>
+    <slider id="eq9" action="EQ_BAND" param="9" orientation="vertical" x="308" y="6" w="30" h="126" thumb="va.knob.eq" barmiddle="va.groove.up"/>
+    <text x="304" y="136" w="38" h="14" align="center" fontsize="12" color="150,150,155" text="14k"/>
+    <slider id="eq10" action="EQ_BAND" param="10" orientation="vertical" x="341" y="6" w="30" h="126" thumb="va.knob.eq" barmiddle="va.groove.up"/>
+    <text x="337" y="136" w="38" h="14" align="center" fontsize="12" color="150,150,155" text="16k"/>
     <button id="eqonoff" action="EQ_TOGGLE" x="172" y="152" w="40" h="26" image="va.eq" downImage="va.eq.down" activeImage="va.eq.on"/>
   </layout>
 </container>

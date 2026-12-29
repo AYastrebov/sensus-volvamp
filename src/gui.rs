@@ -4,7 +4,7 @@ use alloc::{collections::{BTreeMap, VecDeque}, format, rc::Rc, string::{String, 
 use crate::{maki::{Code, Obj, Val}, paint::{self, Rect}, png::Image, script::{Program, Things}, skin::{self, number, yes, Letters, Skin}, xml::Tag};
 
 #[derive(Clone, Copy, PartialEq, Debug)] pub enum Kind { Layout, Group, Layer, Anim, Button, Toggle, Slider, Text, Vis, Status, Songs, Themes, Curve, Grid, Rect, Other }
-#[derive(Clone, Copy, PartialEq, Debug)] pub enum Wish { Previous, Play, Pause, Stop, Next, Eject, Seek(u32), Volume(i32), Balance(i32), Song(usize), Open(usize), Up, Equaliser, Shuffle(bool), Repeat(i32), Crossfade(bool), Theme(usize), Remove(usize), Clear, AddAll }
+#[derive(Clone, Copy, PartialEq, Debug)] pub enum Wish { Previous, Play, Pause, Stop, Next, Eject, Seek(u32), Volume(i32), Balance(i32), Song(usize), Open(usize), Up, Full, Equaliser, Shuffle(bool), Repeat(i32), Crossfade(bool), Theme(usize), Remove(usize), Clear, AddAll }
 #[derive(Clone, Copy, PartialEq, Debug, Default)] pub enum Playing { #[default] Stopped, Paused, Playing }
 #[derive(Clone, Default)] pub struct Song { pub title: String, pub ms: u32 }
 #[derive(Clone, Default)] pub struct Entry { pub name: String, pub folder: bool }
@@ -52,7 +52,7 @@ const NODES: usize = 20_000;
 pub struct Gui {
     pub skin: Skin, pub nodes: Vec<Node>, pub windows: Vec<Window>, pub views: Vec<View>, pub state: State, pub wishes: VecDeque<Wish>, pub now: u32,
     pub programs: Vec<Program>, pub things: Things, pub(crate) waiting: Vec<(Rc<Code>, u32, String)>, pub(crate) codes: BTreeMap<String, Option<Rc<Code>>>, metas: Vec<(u32, Tag)>,
-    pub(crate) deep: u32, pub complaints: BTreeMap<String, u32>, touch: Touch, screen: (i32, i32), pub below: String, pub browsing: bool, making: u32, pub changed: bool, tick: u32, crop: (u32, Rect), measured: u32, soiled: Vec<(usize, Rect)>, bars: [u8; 20],
+    pub(crate) deep: u32, pub complaints: BTreeMap<String, u32>, touch: Touch, screen: (i32, i32), pub below: String, pub browsing: bool, making: u32, pub changed: bool, tick: u32, crop: (u32, Rect), measured: u32, soiled: Vec<(usize, Rect)>, small: bool, bars: [u8; 20],
     /// how often all was drawn, and how often a part
     pub drawn: [u32; 2],
 }
@@ -68,7 +68,7 @@ pub fn clock(ms: u32) -> String { let s = ms / 1000; if s >= 3600 { format!("{}:
 impl Gui {
     pub fn new(skin: Skin, w: i32, h: i32) -> Gui {
         let mut g = Gui { skin, nodes: Vec::new(), windows: Vec::new(), views: Vec::new(), state: State { volume: 200, ..State::default() }, wishes: VecDeque::new(), now: 1, programs: Vec::new(), things: Things::default(), waiting: Vec::new(),
-            codes: BTreeMap::new(), metas: Vec::new(), deep: 0, complaints: BTreeMap::new(), touch: Touch::default(), screen: (w, h), below: "pledit".into(), browsing: false, making: 0, changed: true, tick: 0, crop: (u32::MAX, Rect::default()), measured: 0, soiled: Vec::new(), bars: [0; 20], drawn: [0; 2] };
+            codes: BTreeMap::new(), metas: Vec::new(), deep: 0, complaints: BTreeMap::new(), touch: Touch::default(), screen: (w, h), below: "pledit".into(), browsing: false, making: 0, changed: true, tick: 0, crop: (u32::MAX, Rect::default()), measured: 0, soiled: Vec::new(), small: false, bars: [0; 20], drawn: [0; 2] };
         for t in core::mem::take(&mut g.skin.windows) { g.window(&t) }
         for t in core::mem::take(&mut g.skin.loose) { if t.name == "script" { g.script(&t, None) } else { for k in &t.kids { if k.name == "script" { g.script(k, None) } } } }
         g.arrange();
@@ -261,12 +261,23 @@ impl Gui {
         self.placed(n, r.w, r.h)
     }
 
-    pub fn resize(&mut self, w: i32, h: i32) { if self.screen != (w, h) { self.screen = (w, h); self.arrange() } }
+    /// small: the open tile of the home screen, which has a window of its own with large buttons
+    pub fn resize(&mut self, w: i32, h: i32, small: bool) { if (self.screen, self.small) != ((w, h), small) { (self.screen, self.small) = ((w, h), small); self.cancel(); self.arrange() } }
+    /// Dots for each of the skin's: enough for the screen, so that nothing has to be made larger than it was drawn
+    fn dense(w: i32, h: i32, shown: i32, of: i32) -> i32 { let k = (shown + of.max(1) - 1) / of.max(1); k.clamp(1, 4).min(2048 / w.max(h).max(1)).max(1) }
     /// The player above as wide as the screen, one other window below it
     pub fn arrange(&mut self) {
         let (sw, sh) = self.screen;
         self.views.clear();
         if sw <= 0 || sh <= 0 { return }
+        if let Some(t) = self.window_of("va.tile").filter(|_| self.small) {
+            let l = self.windows[t].layouts[self.windows[t].shown];
+            let (w, h) = self.layout_size(l);
+            let (pw, ph) = if sw * h / w > sh { (sh * w / h, sh) } else { (sw, sw * h / w) };
+            self.views.push(View { window: t, place: Rect::new((sw - pw) / 2, 0, pw, ph), part: Rect::new(0, 0, w, h), w, h, picture: Image::dense(w, h, Self::dense(w, h, pw, w)), fresh: false });
+            self.changed = true;
+            return
+        }
         let Some(main) = self.window_of("main").or(if self.windows.is_empty() { None } else { Some(0) }) else { return };
         let below = self.window_of(&self.below.clone()).filter(|b| *b != main);
         for i in 0..self.windows.len() { self.windows[i].open = i == main || Some(i) == below }
@@ -278,7 +289,7 @@ impl Gui {
         let part = if part.empty() { Rect::new(0, 0, w, h) } else { part };
         let (mut pw, mut ph) = (sw, sw * part.h / part.w);
         if ph > room { (pw, ph) = ((room * part.w / part.h).max(1), room) }
-        self.views.push(View { window: main, place: Rect::new((sw - pw) / 2, 0, pw, ph), part, w, h, picture: Image::new(w, h), fresh: false });
+        self.views.push(View { window: main, place: Rect::new((sw - pw) / 2, 0, pw, ph), part, w, h, picture: Image::dense(w, h, Self::dense(w, h, pw, part.w)), fresh: false });
         if let Some(b) = below {
             let l = self.windows[b].layouts[self.windows[b].shown];
             let (lw, lh) = self.layout_size(l);
@@ -294,7 +305,7 @@ impl Gui {
                 h = h.max(mh.min(left)).max(1);
                 place = Rect::new(0, sh - left, sw, left);
             }
-            if left >= 60 { self.views.push(View { window: b, place, part: Rect::new(0, 0, w, h), w, h, picture: Image::new(w, h), fresh: false }) }
+            if left >= 60 { self.views.push(View { window: b, place, part: Rect::new(0, 0, w, h), w, h, picture: Image::dense(w, h, Self::dense(w, h, place.w, w)), fresh: false }) }
         }
         self.changed = true;
         self.tell_sizes();
@@ -302,11 +313,13 @@ impl Gui {
     /// Skins leave room for drawers that are closed: only what is painted is shown, as large as it can be
     fn measure(&mut self) {
         self.measured = self.now;
+        if self.small { return }
         let Some(v) = self.views.first() else { return };
         let (mut a, mut b) = ((v.w, v.h), (0, 0));
-        for (y, line) in v.picture.px.chunks(v.w as usize).enumerate() {
+        for (y, line) in v.picture.px.chunks((v.w * v.picture.k) as usize).step_by(v.picture.k as usize).enumerate() {
             let Some(x) = line.iter().position(|p| p >> 24 > 8) else { continue };
             let z = line.iter().rposition(|p| p >> 24 > 8).unwrap_or(x);
+            let (x, z) = (x / v.picture.k as usize, z / v.picture.k as usize);
             a = (a.0.min(x as i32), a.1.min(y as i32));
             b = (b.0.max(z as i32 + 1), y as i32 + 1);
         }
@@ -361,7 +374,7 @@ impl Gui {
             let v = &mut self.views[i];
             let mut to = core::mem::take(&mut v.picture);
             let (w, h, l) = (v.w, v.h, self.windows[v.window].layouts[self.windows[v.window].shown]);
-            for y in r.y..r.y + r.h { to.px[(y * w + r.x) as usize..(y * w + r.x + r.w) as usize].fill(0) }
+            paint::clear(&mut to, &r);
             self.paint(l, &mut to, &r, Rect::new(0, 0, w, h), 255, 0);
             self.views[i].picture = to;
             self.views[i].fresh = true;
@@ -371,7 +384,7 @@ impl Gui {
     fn picture_of(&self, n: u32) -> String {
         let o = &self.nodes[n as usize];
         let first = |keys: &[&str]| keys.iter().filter_map(|k| o.get(k)).find(|v| !v.is_empty()).unwrap_or("").to_string();
-        let on = o.on || (o.kind == Kind::Button && self.stands_for_open(n));
+        let on = o.on || (o.or("action") == "PLAYPAUSE" && self.state.playing == Playing::Playing) || (o.kind == Kind::Button && self.stands_for_open(n));
         match (o.down, on) { (true, true) => first(&["activedownimage", "downimage", "activeimage", "image"]), (true, false) => first(&["downimage", "image"]), (false, true) => first(&["activeimage", "image"]), _ => first(&["image"]) }
     }
     /// A button that opens a window looks pressed while that is open
@@ -517,11 +530,13 @@ impl Gui {
             }
             return
         }
-        let mut at = x as f32;
+        // in dots: the letters are as sharp as the screen
+        let k = to.k;
+        let mut at = (x * k) as f32;
         for c in s.chars() {
-            let Some(g) = self.skin.glyph(font, size, c) else { continue };
-            if at as i32 > clip.x + clip.w { break }
-            paint::dots(to, clip, g.w, g.h, &g.dots, at as i32 + g.x, y + g.y, color, alpha);
+            let Some(g) = self.skin.glyph(font, size * k, c) else { continue };
+            if at as i32 > (clip.x + clip.w) * k { break }
+            paint::dots(to, clip, g.w, g.h, &g.dots, at as i32 + g.x, y * k + g.y, color, alpha);
             at += g.next;
         }
     }
@@ -628,7 +643,7 @@ impl Gui {
             if control && o.enabled && Rect::new(p.x - grow, p.y - grow, p.w + 2 * grow, p.h + 2 * grow).has(x, y) { return Some(k) }
             if grow == 0 && matches!(o.kind, Kind::Layer | Kind::Text | Kind::Anim) && p.has(x, y) {
                 let id = self.picture_of(k);
-                let solid = match self.skin.picture(&id) { Some(s) if p.w > 0 && p.h > 0 => s.px[((y - p.y) * s.h / p.h * s.w + (x - p.x) * s.w / p.w) as usize] >> 24 > 0, _ => true };
+                let solid = match self.skin.picture(&id) { Some(s) if p.w > 0 && p.h > 0 => s.dot((x - p.x) * s.w / p.w, (y - p.y) * s.h / p.h) >> 24 > 0, _ => true };
                 if solid { return Some(k) }
             }
         }
@@ -772,7 +787,7 @@ impl Gui {
     }
     pub fn act(&mut self, action: &str, param: &str, n: u32) {
         let w = match action {
-            "PREV" => Wish::Previous, "PLAY" => Wish::Play, "PAUSE" => Wish::Pause, "STOP" => Wish::Stop, "NEXT" => Wish::Next,
+            "PREV" => Wish::Previous, "PLAY" => Wish::Play, "PAUSE" => Wish::Pause, "STOP" => Wish::Stop, "PLAYPAUSE" => if self.state.playing == Playing::Playing { Wish::Pause } else { Wish::Play }, "FULLSCREEN" => Wish::Full, "NEXT" => Wish::Next,
             "EJECT" => { self.browsing = true; if self.below != "pledit" || self.views.len() < 2 { self.show("pledit") } Wish::Eject }
             "TOGGLE" => { let (now, main) = (self.window_of(&self.below.clone()), self.window_of("main")); match self.window_of(param) { Some(w) if Some(w) == main => {} Some(w) if Some(w) == now => self.show("pledit"), Some(w) => { let id = self.windows[w].id.clone(); self.show(&id) } None => self.complain(format!("no window {param}")) } return }
             "SWITCH" => { if let Some((w, _)) = self.window_with(n) { self.switch(w, param) } return }

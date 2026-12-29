@@ -49,20 +49,11 @@ Item {
             id: skin
             objectName: "skin"
             width: parent.width
-            height: parent.height - (root.full ? 0 : 84)
+            height: parent.height
             onPressed: root.touched(0, root.placeX + mouse.x, root.placeY + mouse.y)
             onPositionChanged: if (pressed) root.touched(1, root.placeX + mouse.x, root.placeY + mouse.y)
             onReleased: root.touched(2, root.placeX + mouse.x, root.placeY + mouse.y)
             onCanceled: root.touched(3, 0, 0)
-        }
-        Button {
-            objectName: "fullScreen"
-            visible: !root.full
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: parent.height - 78
-            width: 340; height: 72
-            label: "Full screen"
-            onTapped: root.wantsFullScreen()
         }
     }
 }

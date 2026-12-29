@@ -2,8 +2,13 @@
 //! PNG pictures, all kinds the format has, to 32 bits. A pixel is red, green, blue, alpha in memory, as OpenGL takes it.
 use alloc::{vec, vec::Vec};
 
-#[derive(Clone, Default)] pub struct Image { pub w: i32, pub h: i32, pub px: Vec<u32> }
-impl Image { pub fn new(w: i32, h: i32) -> Image { let (w, h) = (w.clamp(0, 4096), h.clamp(0, 4096)); Image { w, h, px: vec![0; (w * h) as usize] } } }
+/// k: dots a side for each of w and h. Skins count in w and h; a picture for a large screen has more dots than that
+#[derive(Clone, Default)] pub struct Image { pub w: i32, pub h: i32, pub k: i32, pub px: Vec<u32> }
+impl Image {
+    pub fn new(w: i32, h: i32) -> Image { Image::dense(w, h, 1) }
+    pub fn dense(w: i32, h: i32, k: i32) -> Image { let k = k.clamp(1, 4); let (w, h) = (w.clamp(0, 4096 / k), h.clamp(0, 4096 / k)); Image { w, h, k, px: vec![0; (w * k * h * k) as usize] } }
+    pub fn dot(&self, x: i32, y: i32) -> u32 { self.px[(y * self.k * self.w * self.k + x * self.k) as usize] }
+}
 
 const LARGEST: usize = 4 << 20; // pixels: 16 MB
 
@@ -32,7 +37,7 @@ pub fn decode(d: &[u8]) -> Option<Image> {
     let total: usize = passes.iter().map(|p| { let (w, h) = size(p); if w == 0 { 0 } else { h * (1 + (w * bits).div_ceil(8)) } }).sum();
     let mut raw = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&data, total + 64).unwrap_or_else(|e| e.output);
     raw.resize(total, 0); // a picture cut short shows what is there
-    let mut out = Image { w: w as i32, h: h as i32, px: vec![0; w * h] };
+    let mut out = Image { w: w as i32, h: h as i32, k: 1, px: vec![0; w * h] };
     let mut start = 0;
     for p in passes {
         let (pw, ph) = size(p);

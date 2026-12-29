@@ -178,7 +178,7 @@ impl Gui {
             Obj::Map(k) => {
                 if m == "loadmap" { let pic = self.skin.picture(&s(0)); if let Some(t) = self.things.maps.get_mut(k as usize) { *t = pic } return Val::Null }
                 let map = self.things.maps.get(k as usize).cloned().flatten();
-                let dot = map.as_ref().filter(|q| i(0) >= 0 && i(1) >= 0 && i(0) < q.w && i(1) < q.h).map(|q| q.px[(i(1) * q.w + i(0)) as usize]);
+                let dot = map.as_ref().filter(|q| i(0) >= 0 && i(1) >= 0 && i(0) < q.w && i(1) < q.h).map(|q| q.dot(i(0), i(1)));
                 match m { "getvalue" => Some(Val::Int(dot.map_or(0, |d| (d & 255).max(d >> 8 & 255).max(d >> 16 & 255) as i32))), "getargbvalue" => Some(Val::Int(dot.map_or(0, |d| (match i(2) { 0 => d >> 24, 1 => d, 2 => d >> 8, _ => d >> 16 } & 255) as i32))),
                     "inregion" => Some(Val::bool(dot.is_some_and(|d| d >> 24 > 0))), "getwidth" => Some(Val::Int(map.map_or(0, |q| q.w))), "getheight" => Some(Val::Int(map.map_or(0, |q| q.h))), _ => None }
             }

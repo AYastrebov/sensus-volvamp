@@ -5,6 +5,8 @@ use ab_glyph::{Font as _, FontVec, ScaleFont as _};
 use crate::{png::{self, Image}, wal::{tidy, Wal}, xml::{self, Tag}};
 
 #[derive(Clone, Default)] pub struct Gamma { add: [i32; 3], boost: i32, gray: i32 }
+/// VolvAmp's own colour, in the parts that other skins borrow
+static ORANGE: Gamma = Gamma { add: [0, -2160, -4096], boost: 0, gray: 0 };
 impl Gamma {
     fn of(t: &Tag) -> Gamma {
         let mut add = [0; 3];
@@ -21,7 +23,7 @@ impl Gamma {
     }
 }
 
-struct Picture { file: String, x: i32, y: i32, w: i32, h: i32, gamma: String }
+struct Picture { file: String, x: i32, y: i32, w: i32, h: i32, k: i32, gamma: String }
 pub enum Letters { Bitmap { picture: String, w: i32, h: i32, gap: i32 }, Outline(FontVec) }
 pub struct Glyph { pub x: i32, pub y: i32, pub w: i32, pub h: i32, pub next: f32, pub dots: Vec<u8> }
 
@@ -100,14 +102,14 @@ impl Skin {
             match &t.name[..] {
                 "winampabstractionlayer" | "wasabixml" | "elements" | "snappoints" | "skin" => self.take(w, &t.kids),
                 "skininfo" => if let Some(k) = t.kids.iter().find(|k| k.name == "name") { self.name = k.text.clone() },
-                "bitmap" => { self.pictures.insert(id, Picture { file: tidy(t.get("file").unwrap_or("")), x: n("x"), y: n("y"), w: n("w"), h: n("h"), gamma: t.get("gammagroup").unwrap_or("").to_lowercase() }); }
+                "bitmap" => { self.pictures.insert(id, Picture { file: tidy(t.get("file").unwrap_or("")), x: n("x"), y: n("y"), w: n("w"), h: n("h"), k: n("density").clamp(1, 4), gamma: t.get("gammagroup").unwrap_or("").to_lowercase() }); }
                 "color" => { self.colors.insert(id, (color(t.get("value").unwrap_or("")).unwrap_or(0xFF00_0000), t.get("gammagroup").unwrap_or("").to_lowercase())); }
                 "bitmapfont" => {
                     // the file may also be the name of a picture
                     let file = t.get("file").unwrap_or("").to_string();
                     let picture = if self.pictures.contains_key(&file.to_lowercase()) { file.to_lowercase() } else {
                         let p = "font:".to_string() + &id;
-                        self.pictures.insert(p.clone(), Picture { file: tidy(&file), x: 0, y: 0, w: 0, h: 0, gamma: t.get("gammagroup").unwrap_or("").to_lowercase() });
+                        self.pictures.insert(p.clone(), Picture { file: tidy(&file), x: 0, y: 0, w: 0, h: 0, k: 1, gamma: t.get("gammagroup").unwrap_or("").to_lowercase() });
                         p
                     };
                     self.fonts.insert(id, Letters::Bitmap { picture, w: n("charwidth").clamp(1, 200), h: n("charheight").clamp(1, 200), gap: n("hspacing").clamp(-50, 50) });
@@ -127,7 +129,7 @@ impl Skin {
     }
 
     pub fn read(&self, name: &str) -> Option<Vec<u8>> { self.archives.iter().find_map(|a| a.read(name)) }
-    fn gamma(&self, group: &str) -> Option<&Gamma> { if group.is_empty() { return None } self.themes.get(self.theme)?.1.get(group) }
+    fn gamma(&self, group: &str) -> Option<&Gamma> { if group.is_empty() { return None } self.themes.get(self.theme).and_then(|t| t.1.get(group)).or(if group == "accent" { Some(&ORANGE) } else { None }) }
     pub fn set_theme(&mut self, n: usize) { if n < self.themes.len() { self.theme = n; self.cut.clear() } }
 
     /// Multiplied by alpha, in the colours of the theme
@@ -148,13 +150,14 @@ impl Skin {
             self.sheets.insert(file.clone(), s);
         }
         let s = self.sheets.get(&file)?.clone()?;
-        let (x, y, w, h, gamma) = self.pictures.get(id).map_or((0, 0, 0, 0, None), |p| (p.x.max(0), p.y.max(0), p.w, p.h, self.gamma(&p.gamma)));
-        let (w, h) = (if w > 0 { w } else { s.w - x }.min(s.w - x), if h > 0 { h } else { s.h - y }.min(s.h - y));
+        let (x, y, w, h, k, gamma) = self.pictures.get(id).map_or((0, 0, 0, 0, 1, None), |p| (p.x.max(0), p.y.max(0), p.w, p.h, p.k, self.gamma(&p.gamma)));
+        let (sw, sh) = (s.w / k, s.h / k);
+        let (w, h) = (if w > 0 { w } else { sw - x }.min(sw - x), if h > 0 { h } else { sh - y }.min(sh - y));
         if w <= 0 || h <= 0 { return None }
-        let mut out = Image::new(w, h);
-        let (w, h) = (out.w, out.h); // it has a limit
+        let mut out = Image::dense(w, h, k);
+        let (w, h) = (out.w * k, out.h * k); // it has a limit
         for r in 0..h { for c in 0..w {
-            let p = s.px[((y + r) * s.w + x + c) as usize];
+            let p = s.px[((y * k + r) * s.w + x * k + c) as usize];
             out.px[(r * w + c) as usize] = faded(gamma.map_or(p, |g| g.turn(p)), p >> 24);
         } }
         Some(out)
@@ -175,12 +178,12 @@ impl Skin {
         let key = (font.to_string(), size, c);
         if let Some(g) = self.glyphs.get(&key) { return Some(g.clone()) }
         let Letters::Outline(f) = self.fonts.get(font)? else { return None };
-        let s = f.as_scaled(size.clamp(4, 200) as f32);
+        let s = f.as_scaled(size.clamp(4, 800) as f32);
         let id = f.glyph_id(c);
         let mut g = Glyph { x: 0, y: 0, w: 0, h: 0, next: s.h_advance(id), dots: Vec::new() };
-        if let Some(o) = f.outline_glyph(id.with_scale_and_position(size.clamp(4, 200) as f32, ab_glyph::point(0.0, s.ascent()))) {
+        if let Some(o) = f.outline_glyph(id.with_scale_and_position(size.clamp(4, 800) as f32, ab_glyph::point(0.0, s.ascent()))) {
             let b = o.px_bounds();
-            (g.x, g.y, g.w, g.h) = (b.min.x as i32, b.min.y as i32, (b.width() as i32).min(400), (b.height() as i32).min(400));
+            (g.x, g.y, g.w, g.h) = (b.min.x as i32, b.min.y as i32, (b.width() as i32).min(1000), (b.height() as i32).min(1000));
             g.dots = alloc::vec![0; (g.w * g.h) as usize];
             o.draw(|x, y, v| if (x as i32) < g.w && (y as i32) < g.h { g.dots[(y as i32 * g.w + x as i32) as usize] = (v * 255.0) as u8 });
         }

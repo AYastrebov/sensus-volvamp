@@ -13,18 +13,18 @@ extern crate alloc;
 #[path = "../../../src/gui.rs"] #[allow(dead_code)] mod gui;
 use gui::*;
 
-const W: i32 = 768; const H: i32 = 844;
+const W: i32 = 748; const H: i32 = 856;
 
 fn shot(g: &mut Gui, to: &str) {
     g.draw();
     // as the unit's OpenGL does: smooth
     let mut out = vec![0u8; (W * H * 3) as usize];
-    for v in &g.views { let p = v.place; for y in 0..p.h { for x in 0..p.w {
+    for v in &g.views { let (p, k) = (v.place, v.picture.k); for y in 0..p.h { for x in 0..p.w {
         let f = |q: i32, a: i32, b: i32| (((q * 2 + 1) as f32 * a as f32 / b as f32 - 1.0) / 2.0).clamp(0.0, a as f32 - 1.0);
-        let (sx, sy) = (f(x, v.part.w, p.w) + v.part.x as f32, f(y, v.part.h, p.h) + v.part.y as f32);
+        let (sx, sy) = (f(x, v.part.w * k, p.w) + (v.part.x * k) as f32, f(y, v.part.h * k, p.h) + (v.part.y * k) as f32);
         let (x0, y0) = (sx as i32, sy as i32);
         let (fx, fy) = (sx.fract(), sy.fract());
-        let at = |x: i32, y: i32, c: i32| (v.picture.px[(y.min(v.h - 1) * v.w + x.min(v.w - 1)) as usize] >> (8 * c) & 255) as f32;
+        let at = |x: i32, y: i32, c: i32| (v.picture.px[(y.min(v.h * k - 1) * v.w * k + x.min(v.w * k - 1)) as usize] >> (8 * c) & 255) as f32;
         for c in 0..3 { let t = at(x0, y0, c) * (1.0 - fx) + at(x0 + 1, y0, c) * fx; let b = at(x0, y0 + 1, c) * (1.0 - fx) + at(x0 + 1, y0 + 1, c) * fx; let i = ((p.y + y) * W + p.x + x) * 3 + c; if i >= 0 && (i as usize) < out.len() { out[i as usize] = (t * (1.0 - fy) + b * fy) as u8 } }
     } } }
     std::fs::write(to, [format!("P6\n{W} {H}\n255\n").as_bytes(), &out].concat()).unwrap();
@@ -52,7 +52,7 @@ fn fuzz(base: &str, skin: &str, many: u64) {
             let mut g = Gui::new(s, 748, 856);
             g.titled("A song"); g.played(Playing::Playing);
             for i in 0..12 { g.pass(20); g.draw(); let (x, y) = (i * 211 % 748, i * 97 % 856); g.press(x, y); g.drag(x + 40, y); g.release() }
-            g.resize(748, 313); g.pass(800); g.draw();
+            g.resize(748, 397, true); g.press(300, 300); g.release(); g.pass(800); g.draw();
         });
         if r.is_err() || since.elapsed().as_secs() > 4 { println!("damage {n}: {} after {:?}", if r.is_err() { "a panic" } else { "slow" }, since.elapsed()); bad.fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
     }); });
@@ -86,8 +86,8 @@ fn main() {
             "stop" => g.played(Playing::Stopped), "pause" => g.played(Playing::Paused),
             "wait" => { let (t, was) = (std::time::Instant::now(), g.drawn); for i in 0..v.parse::<u32>().unwrap() / 20 { g.pass(20); if g.state.playing == Playing::Playing { g.state.at += 20; g.state.bars[0] = i as u8 } g.draw() } println!("waited {v} ms in {:?}, {} whole drawings and {} of parts", t.elapsed(), g.drawn[0] - was[0], g.drawn[1] - was[1]) }
             // what was drawn in parts must be what is drawn as a whole
-            "same" => { g.pass(20); g.pass(20); g.draw(); let a: Vec<_> = g.views.iter().map(|v| v.picture.px.clone()).collect(); g.changed = true; g.draw(); for (i, a) in a.iter().enumerate() { let b = &g.views[i]; let n: Vec<_> = (0..a.len()).filter(|k| a[*k] != b.picture.px[*k]).collect(); println!("view {i}: {} dots differ{}", n.len(), n.first().map_or(String::new(), |k| format!(", the first at {},{}", *k as i32 % b.w, *k as i32 / b.w))) } }
-            "show" => g.show(v), "theme" => { g.skin.set_theme(v.parse().unwrap()); g.changed = true }
+            "same" => { g.pass(20); g.pass(20); g.draw(); let a: Vec<_> = g.views.iter().map(|v| v.picture.px.clone()).collect(); g.changed = true; g.draw(); for (i, a) in a.iter().enumerate() { let b = &g.views[i]; let n: Vec<_> = (0..a.len()).filter(|k| a[*k] != b.picture.px[*k]).collect(); println!("view {i}: {} dots differ{}", n.len(), n.first().map_or(String::new(), |k| format!(", the first at {},{}", *k as i32 % (b.w * b.picture.k), *k as i32 / (b.w * b.picture.k)))) } }
+            "show" => g.show(v), "tile" => g.resize(W, 397, true), "theme" => { g.skin.set_theme(v.parse().unwrap()); g.changed = true }
             "tap" | "at" => {
                 let (x, y) = if what == "at" { let p = v.split_once(',').unwrap(); (p.0.parse().unwrap(), p.1.parse().unwrap()) } else {
                     let hit = (0..g.views.len()).find_map(|i| { let w = &g.windows[g.views[i].window]; g.find(w.layouts[w.shown], &v.to_lowercase()).map(|n| (i, n)) });

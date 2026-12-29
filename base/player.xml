@@ -1,24 +1,38 @@
 <!-- SPDX-License-Identifier: MIT -->
 <container id="main" name="VolvAmp" default_visible="1">
-  <layout id="normal" background="va.back" minimum_w="384" maximum_w="384" minimum_h="240" maximum_h="240">
+  <layout id="normal" background="va.back" minimum_w="374" maximum_w="374" minimum_h="240" maximum_h="240">
     <layer id="display" x="8" y="8" image="va.display" ghost="1"/>
     <status id="status" x="18" y="24" playBitmap="va.status.play" pauseBitmap="va.status.pause" stopBitmap="va.status.stop"/>
     <text id="timer" display="time" x="34" y="12" w="112" h="42" fontsize="40" align="right" color="va.accent"/>
-    <text id="songticker" display="songname" ticker="1" showlen="1" x="160" y="16" w="208" h="26" fontsize="21" color="255,255,255"/>
-    <text id="songinfo" display="songinfo" x="160" y="46" w="208" h="18" fontsize="14" color="150,150,155"/>
+    <text id="songticker" display="songname" ticker="1" showlen="1" x="160" y="16" w="198" h="26" fontsize="21" color="255,255,255"/>
+    <text id="songinfo" display="songinfo" x="160" y="46" w="198" h="18" fontsize="14" color="150,150,155"/>
     <vis id="vis" x="18" y="58" w="128" h="34" colorallbands="va.accent"/>
-    <slider id="seeker" action="SEEK" x="8" y="108" w="368" h="24" thumb="va.knob" barmiddle="va.groove"/>
+    <slider id="seeker" action="SEEK" x="8" y="108" w="358" h="24" thumb="va.knob" barmiddle="va.groove"/>
     <button id="Previous" action="PREV" x="8" y="140" image="va.prev" downImage="va.prev.down"/>
-    <button id="Play" action="PLAY" x="70" y="140" image="va.play" downImage="va.play.down"/>
-    <button id="Pause" action="PAUSE" x="132" y="140" image="va.pause" downImage="va.pause.down"/>
-    <button id="Stop" action="STOP" x="194" y="140" image="va.stop" downImage="va.stop.down"/>
-    <button id="Next" action="NEXT" x="256" y="140" image="va.next" downImage="va.next.down"/>
-    <button id="Eject" action="EJECT" x="318" y="140" image="va.eject" downImage="va.eject.down"/>
-    <slider id="volume" action="VOLUME" x="8" y="202" w="150" h="28" thumb="va.knob" barmiddle="va.groove"/>
-    <togglebutton id="shuffle" x="168" y="200" image="va.shuffle" downImage="va.shuffle.down" activeImage="va.shuffle.on" cfgattrib="{45F3F7C1-A6F3-4EE6-A15E-125E92FC3F8D};Shuffle"/>
-    <togglebutton id="repeat" x="210" y="200" image="va.repeat" downImage="va.repeat.down" activeImage="va.repeat.on" cfgattrib="{45F3F7C1-A6F3-4EE6-A15E-125E92FC3F8D};Repeat" cfgval="2"/>
-    <button id="eq" action="TOGGLE" param="eq" x="252" y="200" image="va.eq" downImage="va.eq.down" activeImage="va.eq.on"/>
-    <button id="pl" action="TOGGLE" param="guid:pl" x="294" y="200" image="va.list" downImage="va.list.down" activeImage="va.list.on"/>
-    <button id="themes" action="TOGGLE" param="colorthemes" x="336" y="200" image="va.theme" downImage="va.theme.down" activeImage="va.theme.on"/>
+    <button id="Play" action="PLAY" x="68" y="140" image="va.play" downImage="va.play.down"/>
+    <button id="Pause" action="PAUSE" x="128" y="140" image="va.pause" downImage="va.pause.down"/>
+    <button id="Stop" action="STOP" x="188" y="140" image="va.stop" downImage="va.stop.down"/>
+    <button id="Next" action="NEXT" x="248" y="140" image="va.next" downImage="va.next.down"/>
+    <button id="Eject" action="EJECT" x="308" y="140" image="va.eject" downImage="va.eject.down"/>
+    <slider id="volume" action="VOLUME" x="8" y="202" w="142" h="28" thumb="va.knob" barmiddle="va.groove"/>
+    <togglebutton id="shuffle" x="158" y="200" image="va.shuffle" downImage="va.shuffle.down" activeImage="va.shuffle.on" cfgattrib="{45F3F7C1-A6F3-4EE6-A15E-125E92FC3F8D};Shuffle"/>
+    <togglebutton id="repeat" x="200" y="200" image="va.repeat" downImage="va.repeat.down" activeImage="va.repeat.on" cfgattrib="{45F3F7C1-A6F3-4EE6-A15E-125E92FC3F8D};Repeat" cfgval="2"/>
+    <button id="eq" action="TOGGLE" param="eq" x="242" y="200" image="va.eq" downImage="va.eq.down" activeImage="va.eq.on"/>
+    <button id="pl" action="TOGGLE" param="guid:pl" x="284" y="200" image="va.list" downImage="va.list.down" activeImage="va.list.on"/>
+    <button id="themes" action="TOGGLE" param="colorthemes" x="326" y="200" image="va.theme" downImage="va.theme.down" activeImage="va.theme.on"/>
+  </layout>
+</container>
+<!-- the open tile of the unit's home screen, 748 x 397: whatever the skin is, buttons for a finger -->
+<container id="va.tile" name="Tile">
+  <layout id="normal" background="va.tile" minimum_w="374" maximum_w="374" minimum_h="198" maximum_h="198">
+    <layer x="8" y="8" image="va.tile.display" ghost="1"/>
+    <text display="songname" ticker="1" x="20" y="12" w="334" h="30" fontsize="25" color="255,255,255"/>
+    <text display="time" x="20" y="43" w="80" h="22" align="left" fontsize="19" color="va.accent"/>
+    <text display="songlength" x="274" y="43" w="80" h="22" align="right" fontsize="19" color="150,150,155"/>
+    <slider action="SEEK" x="8" y="76" w="358" h="26" thumb="va.knob" barmiddle="va.groove"/>
+    <button id="tile.prev" action="PREV" x="8" y="108" image="va.big.prev" downImage="va.big.prev.down"/>
+    <button id="tile.play" action="PLAYPAUSE" x="99" y="108" image="va.big.play" downImage="va.big.play.down" activeImage="va.big.pause" activeDownImage="va.big.pause.down"/>
+    <button id="tile.next" action="NEXT" x="190" y="108" image="va.big.next" downImage="va.big.next.down"/>
+    <button id="tile.full" action="FULLSCREEN" x="281" y="108" image="va.big.full" downImage="va.big.full.down"/>
   </layout>
 </container>

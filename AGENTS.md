@@ -20,6 +20,8 @@ A tile app for Volvo Sensus head units (IHU): Windows CE 7 on ARM, Qt 5.1.0, 768
 
 - **No skin of anybody else in this repository**, nor a picture of one, nor art of Nullsoft: their licences do not allow it. Try real skins from outside.
 - **MIT**: nothing from sensus-nes, which is GPL-2.0.
+- Pictures have a density (`Image.k`): places are in the units of the skin, drawing is in dots, letters are made at the size of the screen.
+- The open tile shows the window `va.tile` of `base/player.xml`, whatever the skin is.
 - Draw little. `soil(node)` for what looks different, `changed = true` only when much does; the step `same` compares both ways.
 - A skin that ends the app twice while it is new is dropped (`data\trying-skin`): keep that.
 - The log has numbers only, never the name of a song, a file or a skin.

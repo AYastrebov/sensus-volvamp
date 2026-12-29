@@ -22,10 +22,10 @@ app = App(sys.argv[1], sys.argv[2], sys.argv[3:])
 HERE = Path(__file__).resolve().parent
 OUT = Path(sys.argv[2])
 SKIN, BASE = OUT / 'test.wal', HERE.parent / 'build/base.wal'
-# where things are on the full screen with the app's own skin: the player is 748 x 467 from 10,56 on, the list is below it
-FILES, UP, ADD_ALL, SONGS = (380, 545), (380, 545), (630, 545), (130, 545)
-ROW = lambda n: (200, 595 + 47 * n)
-PREVIOUS, PLAY, PAUSE, STOP, NEXT, EJECT = ((x, 380) for x in (80, 205, 325, 445, 565, 687))
+# where things are on the full screen with the app's own skin: the player is 748 x 480 from 10,56 on, the list is below it, all twice as large as in base/
+FILES, UP, ADD_ALL, SONGS = (384, 560), (384, 560), (630, 560), (130, 560)
+ROW = lambda n: (200, 608 + 48 * n)
+PREVIOUS, PLAY, PAUSE, STOP, NEXT, EJECT = ((84 + 120 * n, 388) for n in range(6))
 OPEN = [(3, *FILES), (4, *ROW(0))]                         # the list of the stick
 ALL = OPEN + [(5, *ADD_ALL)]
 
@@ -96,9 +96,17 @@ def buttons():
     return bad + lacks(log, 'is given back', 'sound opens')
 
 
+def tile():
+    """the open tile: large buttons of its own over any skin; play without songs opens the files on the full screen"""
+    log, bad, _ = run('tile', ALL, '--state 7,3 --signal 9,touched,0,300,810 --signal 9.1,touched,2,300,810 --signal 11,touched,0,660,810 --signal 11.1,touched,2,660,810 --exit-after 12')
+    if len(seconds(log)) != 1 or 'asking for full screen' not in log: bad.append(f'one pause and then the full screen: {seconds(log)}')
+    log, more, _ = run('tile-2', [], '--state 2,3 --signal 4,touched,0,300,810 --signal 4.1,touched,2,300,810 --exit-after 5')
+    return bad + more + lacks(log, 'asking for full screen')
+
+
 def seek():
     """a touch on the place bar"""
-    log, bad, _ = run('seek', ALL + [(6, 620, 288)], '--exit-after 9')
+    log, bad, _ = run('seek', ALL + [(6, 620, 296)], '--exit-after 9')
     s = seconds(log)
     return bad + [f'the rest of the first song should be about a second: {s}'] * (len(s) < 2 or not 0.3 < s[1] < 2)
 
@@ -145,7 +153,7 @@ def bad_skin():
 
 def kept():
     """the list, the song and the volume come back after the app was ended without a word"""
-    log, bad, folder = run('kept', ALL + [(6, *NEXT), (8, 60, 476)], '--exit-after 11')
+    log, bad, folder = run('kept', ALL + [(6, *NEXT), (8, 60, 488)], '--exit-after 11')
     log, more, _ = run('kept', [], '--exit-after 2', False)
     s = {ln[0]: ln[1] for ln in state(folder) if len(ln) > 1}
     if int(s.get('volume', 255)) > 100: bad.append(f'the volume is {s.get("volume")}')
@@ -161,11 +169,9 @@ def page():
     p.outside(im, (4, 600), (300, 315), (300, 900))
     p.expect('inside the tile', im.pixelColor(12, 800).name(), '#000000')
     p.tap('skin')
-    x, y = 8 + 748 // 2, 499 + (397 - 84) // 2
+    x, y = 8 + 748 // 2, 499 + 397 // 2
     p.expect('a touch, in the places of the screen', [(t[0], t[1]) for t in p.told if t[0] == 'touched'], [('touched', 0), ('touched', 2)])
     p.expect('its place', all(abs(t[2] - x) < 3 and abs(t[3] - y) < 3 for t in p.told), True)
-    p.tap('fullScreen')
-    p.expect('full screen', p.told[-1], ('wantsFullScreen',))
     p.place(10, 56, 748, 856, 1)
     p.shot('full')
     return p.result()
@@ -179,7 +185,7 @@ def build():
 
 
 build()
-results = app.together({f.__name__: f for f in (engine, damaged, plays, buttons, seek, radio, refused, hidden, skin, bad_skin, kept)})
+results = app.together({f.__name__: f for f in (engine, damaged, plays, buttons, tile, seek, radio, refused, hidden, skin, bad_skin, kept)})
 results.update(app.usual())
 if not app.only or 'page' in app.only: results['page'] = page()     # last and here: Qt wants the first thread
 app.report(results)

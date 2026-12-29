@@ -22,6 +22,7 @@ extern "C" {
     fn tile_place() -> *const Place;
     fn tile_shown() -> i32;
     fn tile_redraw();
+    fn tile_full_screen();
     fn screen_load() -> i32;
     fn screen_view(n: i32, picture: *const u32, w: i32, h: i32, part: *const i32, place: *const i32, fresh: i32);
 }
@@ -44,8 +45,6 @@ static FAILING: AtomicBool = AtomicBool::new(false);
 const SONGS: usize = 2000;
 const SKIN: usize = 24 << 20;
 const OWN: &str = "VolvAmp's own skin";
-/// What the full-screen button takes in the open tile
-const BAR: i32 = 84;
 
 #[derive(Clone)] struct Track { path: String, title: String, known: bool }
 struct App {
@@ -317,8 +316,9 @@ impl App {
     }
     fn wish(&mut self, w: Wish) {
         match w {
-            Wish::Play => match self.wanted { Playing::Paused if self.id > 0 => { player::order(Order::Resume); self.wanted = Playing::Playing } _ if self.tracks.is_empty() => { if let Some(g) = &mut self.gui { g.act("EJECT", "", 0) } } _ => { self.failures = 0; self.play(self.current, self.resume, false) } },
+            Wish::Play => match self.wanted { Playing::Paused if self.id > 0 => { player::order(Order::Resume); self.wanted = Playing::Playing } _ if self.tracks.is_empty() => { if unsafe { &*tile_place() }.state != 4 { unsafe { tile_full_screen() } } if let Some(g) = &mut self.gui { g.act("EJECT", "", 0) } } _ => { self.failures = 0; self.play(self.current, self.resume, false) } },
             Wish::Pause => match self.wanted { Playing::Playing => { player::order(Order::Pause); self.wanted = Playing::Paused } Playing::Paused => self.wish(Wish::Play), _ => {} },
+            Wish::Full => unsafe { tile_full_screen() },
             Wish::Stop => self.stop(),
             Wish::Next => { self.failures = 0; if self.wanted == Playing::Stopped { self.choose(1) } else { self.step(1, false) } }
             Wish::Previous => { self.failures = 0; if self.wanted == Playing::Stopped { self.choose(-1) } else if player::AT.load(Relaxed) > 4000 { player::order(Order::Seek(0)) } else { self.step(-1, false) } }
@@ -378,17 +378,16 @@ impl App {
         self.follow_player();
         let shown = unsafe { tile_shown() } != 0;
         let p = unsafe { &*tile_place() };
-        let high = if p.state == 4 { p.h } else { p.h - BAR };
         if let Some(g) = &mut self.gui {
-            if shown && p.w > 0 && high > 0 {
-                g.resize(p.w, high);
+            if shown && p.w > 0 && p.h > 0 {
+                g.resize(p.w, p.h, p.state != 4);
                 for (what, x, y) in take(&mut self.touches) { let (x, y) = (x - p.x, y - p.y); match what { 0 => g.press(x, y), 1 => g.drag(x, y), 2 => { g.drag(x, y); g.release() } _ => g.cancel() } }
                 g.pass(passed);
                 if self.owed == 0 || now.wrapping_sub(self.owed) > 500 { g.draw() }
                 let mut fresh = false;
                 for i in 0..2 {
                     match g.views.get_mut(i) {
-                        Some(v) => { let (a, b) = (v.part, v.place); fresh |= v.fresh; unsafe { screen_view(i as i32, v.picture.px.as_ptr(), v.w, v.h, [a.x, a.y, a.w, a.h].as_ptr(), [b.x + p.x, b.y + p.y, b.w, b.h].as_ptr(), v.fresh as i32) } v.fresh = false }
+                        Some(v) => { let (a, b, k) = (v.part, v.place, v.picture.k); fresh |= v.fresh; unsafe { screen_view(i as i32, v.picture.px.as_ptr(), v.w * k, v.h * k, [a.x * k, a.y * k, a.w * k, a.h * k].as_ptr(), [b.x + p.x, b.y + p.y, b.w, b.h].as_ptr(), v.fresh as i32) } v.fresh = false }
                         None => unsafe { screen_view(i as i32, core::ptr::null(), 0, 0, [0; 4].as_ptr(), [0; 4].as_ptr(), 0) },
                     }
                 }

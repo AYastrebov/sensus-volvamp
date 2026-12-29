@@ -25,6 +25,7 @@ extern "C" {
     fn tile_full_screen();
     fn screen_load() -> i32;
     fn screen_view(n: i32, picture: *const u32, w: i32, h: i32, part: *const i32, place: *const i32);
+    fn screen_place(n: i32, place: *const i32);
 }
 
 #[global_allocator] static HEAP: heap::Heap = heap::Heap::new();
@@ -55,6 +56,8 @@ struct App {
     touches: VecDeque<(i32, i32, i32)>, keys: VecDeque<i32>, at: u32, beat: u32, new_since: u32, dirty: bool,
     /// since when Qt owes a frame, or 0: the next picture waits for it, or a slow unit would never show one
     owed: u32,
+    /// where the tile was when Qt was last asked to draw
+    tile_at: (i32, i32),
 }
 struct Slot(RefCell<Option<App>>);
 unsafe impl Sync for Slot {} // Qt's thread only
@@ -76,7 +79,7 @@ fn bare(path: &str) -> String { let n = path.rsplit('\\').next().unwrap_or(path)
     let mut a = App {
         gui: None, loading: false, base, tracks: Vec::new(), current: 0, id: 0, wanted: Playing::Stopped, resume: 0, failures: 0, folder: String::new(), files: Vec::new(), sticks: 0, listing: false, reading: false,
         shuffle: false, repeat: 0, seed: now | 1, theme: 0, eq: tone::Setting { volume: 200, balance: 0, on: false, preamp: 0, bands: [0; 10] }, eq_sent: None,
-        touches: VecDeque::new(), keys: VecDeque::new(), at: now, beat: 0, new_since: 0, dirty: false, owed: 0,
+        touches: VecDeque::new(), keys: VecDeque::new(), at: now, beat: 0, new_since: 0, dirty: false, owed: 0, tile_at: (0, 0),
     };
     a.restore();
     if !player::start() { log("no thread for the music") }
@@ -95,10 +98,14 @@ fn bare(path: &str) -> String { let n = path.rsplit('\\').next().unwrap_or(path)
     app(|a| {
         let p = unsafe { &*tile_place() };
         let Some(g) = &mut a.gui else { return };
-        if !g.views.iter().any(|v| v.fresh) { return }
+        if !g.views.iter().any(|v| v.fresh) {
+            // the unit may have moved the tile. Windows that are not drawn yet have to wait
+            for (i, v) in g.views.iter().enumerate().take(2) { if v.given { unsafe { screen_place(i as i32, [v.place.x + p.x, v.place.y + p.y, v.place.w, v.place.h].as_ptr()) } } }
+            return
+        }
         for i in 0..2 {
             match g.views.get_mut(i) {
-                Some(v) => { let (a, b, k) = (v.part, v.place, v.picture.k); v.fresh = false; unsafe { screen_view(i as i32, v.picture.px.as_ptr(), v.w * k, v.h * k, [a.x * k, a.y * k, a.w * k, a.h * k].as_ptr(), [b.x + p.x, b.y + p.y, b.w, b.h].as_ptr()) } }
+                Some(v) => { let (a, b, k) = (v.part, v.place, v.picture.k); (v.fresh, v.given) = (false, true); unsafe { screen_view(i as i32, v.picture.px.as_ptr(), v.w * k, v.h * k, [a.x * k, a.y * k, a.w * k, a.h * k].as_ptr(), [b.x + p.x, b.y + p.y, b.w, b.h].as_ptr()) } }
                 None => unsafe { screen_view(i as i32, core::ptr::null(), 0, 0, [0; 4].as_ptr(), [0; 4].as_ptr()) },
             }
         }
@@ -328,9 +335,11 @@ impl App {
         };
         self.play(next, 0, self.wanted == Playing::Paused)
     }
+    /// The song waits, for the car has given the sound to another
+    fn taken(&self) -> bool { self.id > 0 && self.wanted == Playing::Playing && player::ID.load(Relaxed) == self.id && player::STATE.load(Acquire) == player::TAKEN }
     fn wish(&mut self, w: Wish) {
         match w {
-            Wish::Play => match self.wanted { Playing::Paused if self.id > 0 => { player::order(Order::Resume); self.wanted = Playing::Playing } _ if self.tracks.is_empty() => { if unsafe { &*tile_place() }.state != 4 { unsafe { tile_full_screen() } } if let Some(g) = &mut self.gui { g.act("EJECT", "", 0) } } _ => { self.failures = 0; self.play(self.current, self.resume, false) } },
+            Wish::Play => match self.wanted { Playing::Playing if self.taken() => player::order(Order::Resume), Playing::Paused if self.id > 0 => { player::order(Order::Resume); self.wanted = Playing::Playing } _ if self.tracks.is_empty() => { if unsafe { &*tile_place() }.state != 4 { unsafe { tile_full_screen() } } if let Some(g) = &mut self.gui { g.act("EJECT", "", 0) } } _ => { self.failures = 0; self.play(self.current, self.resume, false) } },
             Wish::Pause => match self.wanted { Playing::Playing => { player::order(Order::Pause); self.wanted = Playing::Paused } Playing::Paused => self.wish(Wish::Play), _ => {} },
             Wish::Full => unsafe { tile_full_screen() },
             Wish::Stop => self.stop(),
@@ -387,7 +396,7 @@ impl App {
         self.beat = self.beat.wrapping_add(1);
         for k in take(&mut self.keys) {
             // the buttons beside the knob and on the wheel, by Qt's numbers
-            match k { 0x0100_0080 => self.wish(if self.wanted == Playing::Playing { Wish::Pause } else { Wish::Play }), 0x0100_0085 => self.wish(Wish::Pause), 0x0100_0086 => self.wish(if self.wanted == Playing::Playing { Wish::Pause } else { Wish::Play }), 0x0100_0083 => self.wish(Wish::Next), 0x0100_0082 => self.wish(Wish::Previous), 0x0100_0081 => self.wish(Wish::Stop), _ => {} }
+            match k { 0x0100_0080 => self.wish(if self.wanted == Playing::Playing && !self.taken() { Wish::Pause } else { Wish::Play }), 0x0100_0085 => self.wish(Wish::Pause), 0x0100_0086 => self.wish(if self.wanted == Playing::Playing && !self.taken() { Wish::Pause } else { Wish::Play }), 0x0100_0083 => self.wish(Wish::Next), 0x0100_0082 => self.wish(Wish::Previous), 0x0100_0081 => self.wish(Wish::Stop), _ => {} }
         }
         self.follow_player();
         let shown = unsafe { tile_shown() } != 0;
@@ -395,12 +404,14 @@ impl App {
         if let Some(g) = &mut self.gui {
             if shown && p.w > 0 && p.h > 0 {
                 g.resize(p.w, p.h, p.state != 4);
+                let moved = self.tile_at != (p.x, p.y);
                 for (what, x, y) in take(&mut self.touches) { let (x, y) = (x - p.x, y - p.y); match what { 0 => g.press(x, y), 1 => g.drag(x, y), 2 => { g.drag(x, y); g.release() } _ => g.cancel() } }
                 g.pass(passed);
                 if self.owed == 0 || now.wrapping_sub(self.owed) > 500 { g.draw() }
                 // a picture that Qt has not come for yet waits with the next one
-                if g.views.iter().any(|v| v.fresh) && (self.owed == 0 || now.wrapping_sub(self.owed) > 500) {
+                if (g.views.iter().any(|v| v.fresh) || moved) && (self.owed == 0 || now.wrapping_sub(self.owed) > 500) {
                     self.owed = now | 1;
+                    self.tile_at = (p.x, p.y);
                     unsafe { tile_redraw() }
                     // ten seconds on the screen without an end: the skin is good
                     if self.new_since > 0 { self.new_since += 1; if self.new_since == 100 { self.new_since = 0; disk::delete(&format!("{}data\\trying-skin", self.base)) } }

@@ -111,15 +111,16 @@ impl Flac {
     }
 
     /// Puts the source at a frame at or before the sample. -> how many are to be left out from there
-    pub fn seek(&mut self, s: &mut Source, to: u64) -> Option<u64> {
+    pub fn seek(&mut self, s: &mut Source, to: u64) -> u64 {
         let (mut low, mut high) = (Point { sample: 0, place: self.start }, Point { sample: self.total, place: s.size });
         for p in &self.points {
-            let p = Point { sample: p.sample, place: self.start.checked_add(p.place).filter(|p| *p < s.size)? };
-            if p.sample <= to && p.sample >= low.sample && p.place >= low.place { low = p } else if p.sample > to && p.sample < high.sample { high = p }
+            // of a list that is wrong in places the rest is still good
+            let Some(place) = self.start.checked_add(p.place).filter(|p| *p < s.size) else { continue };
+            let p = Point { sample: p.sample, place };
+            if p.sample <= to && p.sample >= low.sample && place >= low.place { low = p } else if p.sample > to && (p.sample < high.sample || high.sample == 0) { high = p }
         }
-        // a list of places may be wrong
         s.go(low.place);
-        if self.find(s, 65536).is_none_or(|h| h.sample != low.sample) { (low, high) = (Point { sample: 0, place: self.start }, Point { sample: self.total, place: s.size }) }
+        if high.place <= low.place || self.find(s, 65536).is_none_or(|h| h.sample != low.sample) { (low, high) = (Point { sample: 0, place: self.start }, Point { sample: self.total, place: s.size }) }
         for i in 0..24 {
             if to - low.sample < self.rate as u64 / 2 || high.place <= low.place + 16384 { break }
             let wide = high.place - low.place;
@@ -136,7 +137,7 @@ impl Flac {
         }
         s.go(low.place);
         self.at = low.sample;
-        Some(to - low.sample)
+        to - low.sample
     }
 }
 

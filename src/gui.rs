@@ -21,8 +21,10 @@ use crate::{maki::{Code, Obj, Val}, paint::{self, Rect}, png::Image, script::{Pr
     pub bars: [u8; 20], pub loud: [u8; 2],
 }
 
+pub fn far(v: i64) -> i32 { v.clamp(-100_000, 100_000) as i32 }
 #[derive(Clone, Copy, PartialEq, Debug, Default)] pub enum Rel { #[default] Fixed, Added, Percent }
-impl Rel { fn of(s: &str) -> Rel { if s == "%" { Rel::Percent } else if yes(s) { Rel::Added } else { Rel::Fixed } } fn on(self, v: i32, all: i32) -> i32 { match self { Rel::Fixed => v, Rel::Added => all + v, Rel::Percent => all * v / 100 } } }
+impl Rel { fn of(s: &str) -> Rel { if s == "%" { Rel::Percent } else if yes(s) { Rel::Added } else { Rel::Fixed } } /// What a skin or its script asks for has no limit: the result does
+    fn on(self, v: i32, all: i32) -> i32 { let (v, all) = (v as i64, all as i64); far(match self { Rel::Fixed => v, Rel::Added => all + v, Rel::Percent => all * v / 100 }) }  }
 #[derive(Clone, Copy, Default)] pub struct Goal { pub x: Option<i32>, pub y: Option<i32>, pub w: Option<i32>, pub h: Option<i32>, pub a: Option<i32>, pub speed: f64, pub from: [i32; 5], pub since: u32, pub going: bool }
 
 pub struct Node {
@@ -42,7 +44,7 @@ impl Node { pub fn get(&self, k: &str) -> Option<&str> { self.attrs.iter().rev()
 
 pub struct Window { pub node: u32, pub id: String, pub layouts: Vec<u32>, pub shown: usize, pub open: bool }
 /// Where a window is on the screen, and how much larger
-#[derive(Clone)] pub struct View { pub window: usize, pub place: Rect, /** what of its picture is shown there */ pub part: Rect, pub w: i32, pub h: i32, pub picture: Image, pub fresh: bool }
+#[derive(Clone)] pub struct View { pub window: usize, pub place: Rect, /** what of its picture is shown there */ pub part: Rect, pub w: i32, pub h: i32, pub picture: Image, pub fresh: bool, /** the screen has it, perhaps an older one */ pub given: bool }
 
 const LIST_ROW: i32 = 24;
 const NODES: usize = 20_000;
@@ -274,7 +276,7 @@ impl Gui {
             let l = self.windows[t].layouts[self.windows[t].shown];
             let (w, h) = self.layout_size(l);
             let (pw, ph) = if sw * h / w > sh { (sh * w / h, sh) } else { (sw, sw * h / w) };
-            self.views.push(View { window: t, place: Rect::new((sw - pw) / 2, 0, pw, ph), part: Rect::new(0, 0, w, h), w, h, picture: Image::dense(w, h, Self::dense(w, h, pw, w)), fresh: false });
+            self.views.push(View { window: t, place: Rect::new((sw - pw) / 2, 0, pw, ph), part: Rect::new(0, 0, w, h), w, h, picture: Image::dense(w, h, Self::dense(w, h, pw, w)), fresh: false, given: false });
             self.changed = true;
             return
         }
@@ -289,7 +291,7 @@ impl Gui {
         let part = if part.empty() { Rect::new(0, 0, w, h) } else { part };
         let (mut pw, mut ph) = (sw, sw * part.h / part.w);
         if ph > room { (pw, ph) = ((room * part.w / part.h).max(1), room) }
-        self.views.push(View { window: main, place: Rect::new((sw - pw) / 2, 0, pw, ph), part, w, h, picture: Image::dense(w, h, Self::dense(w, h, pw, part.w)), fresh: false });
+        self.views.push(View { window: main, place: Rect::new((sw - pw) / 2, 0, pw, ph), part, w, h, picture: Image::dense(w, h, Self::dense(w, h, pw, part.w)), fresh: false, given: false });
         if let Some(b) = below {
             let l = self.windows[b].layouts[self.windows[b].shown];
             let (lw, lh) = self.layout_size(l);
@@ -305,7 +307,7 @@ impl Gui {
                 h = h.max(mh.min(left)).max(1);
                 place = Rect::new(0, sh - left, sw, left);
             }
-            if left >= 60 { self.views.push(View { window: b, place, part: Rect::new(0, 0, w, h), w, h, picture: Image::dense(w, h, Self::dense(w, h, place.w, w)), fresh: false }) }
+            if left >= 60 { self.views.push(View { window: b, place, part: Rect::new(0, 0, w, h), w, h, picture: Image::dense(w, h, Self::dense(w, h, place.w, w)), fresh: false, given: false }) }
         }
         self.changed = true;
         self.tell_sizes();

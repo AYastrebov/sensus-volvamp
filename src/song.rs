@@ -8,7 +8,7 @@ use crate::{flac::Flac, source::{Reader, Source}, wav::Wav};
 enum Kind { Mp3(Box<Mp3>), Flac(Flac), Wav(Wav) }
 /// kbps: 0 if it is not known
 pub struct Song { from: Source, kind: Kind, pub rate: u32, pub channels: u32, pub ms: u32, pub kbps: u32, pcm: Vec<i16>, at: usize, /** frames that are not to be heard */ drop: u64, /** frames until the end */ left: u64 }
-struct Mp3 { decoder: Decoder, start: u64, delay: u64, total: u64, /** for each hundredth of the time its share of the bytes, in 256ths */ places: Option<[u8; 100]>, rate: u32 }
+struct Mp3 { decoder: Decoder, start: u64, delay: u64, total: u64, /** for each hundredth of the time its share of the bytes, in 256ths */ places: Option<[u8; 100]>, rate: u32, /** the rate of the part that is read: files are joined out of several */ now: u32, /** another that some frames in a row agree on */ next: (u32, u32), turn: Turn }
 
 impl Song {
     pub fn open(size: u64, read: Reader) -> Result<Song, &'static str> {
@@ -73,7 +73,8 @@ impl Song {
             Kind::Flac(f) => {
                 let to = if f.total > 0 { to.min(f.total) } else { to };
                 if f.total > 0 { self.left = f.total - to }
-                match f.seek(&mut self.from, to) { Some(n) => { self.drop = n; true } None => { f.seek(&mut self.from, 0); if f.total > 0 { self.left = f.total } false } }
+                self.drop = f.seek(&mut self.from, to);
+                true
             }
             Kind::Mp3(m) => {
                 m.decoder = Decoder::new();
@@ -96,7 +97,7 @@ const JUNK: u64 = 1 << 20;
 impl Mp3 {
     /// -> it, channels, frames to be heard if the file says so, and those before that are the encoder's
     fn open(s: &mut Source, pcm: &mut Vec<i16>) -> Option<(Mp3, u32, Option<u64>, u64)> {
-        let mut m = Mp3 { decoder: Decoder::new(), start: s.place(), delay: 0, total: 0, places: None, rate: 0 };
+        let mut m = Mp3 { decoder: Decoder::new(), start: s.place(), delay: 0, total: 0, places: None, rate: 0, now: 0, next: (0, 0), turn: Turn::default() };
         let end = m.start + JUNK;
         // the first frame may be a note of the encoder
         let (info, note, place) = loop {
@@ -110,6 +111,7 @@ impl Mp3 {
             match info { Some(i) if i.sample_rate > 0 => { let note = Note::find(&b[..n.min(b.len())]); if note.is_some() { s.skip(n as u64) } break (i, note, place) } _ => { let n = step(b.len(), n); s.skip(n) } }
         };
         m.rate = info.sample_rate;
+        m.now = m.rate;
         m.decoder = Decoder::new();
         pcm.clear();
         let channels = info.channels.num() as u32;
@@ -119,7 +121,10 @@ impl Mp3 {
         m.start = s.place();
         let Some(note) = note else { m.total = guess(info.bitrate); return Some((m, channels, None, 0)) };
         m.places = note.places;
-        let Some(frames) = note.frames else { m.total = guess(info.bitrate); return Some((m, channels, None, 0)) };
+        // 0: the encoder never came back to write it. Of a file that is much longer it speaks of the first part only
+        let short = note.bytes.is_some_and(|n| bytes > n as u64 + n as u64 / 8 + 65536);
+        if short { m.places = None }
+        let Some(frames) = note.frames.filter(|n| !short && *n as u64 * size > note.delay.unwrap_or(0) as u64 + 529 + note.padding as u64) else { m.total = guess(info.bitrate); return Some((m, channels, None, 0)) };
         // 529: what a decoder itself is late
         m.delay = note.delay.map_or(0, |d| d as u64 + 529);
         m.total = (frames as u64 * size).saturating_sub(m.delay + note.padding.saturating_sub(529) as u64);
@@ -135,21 +140,45 @@ impl Mp3 {
             let (n, r) = self.decoder.decode(b, &mut out[..]);
             let n = if matches!(r, Err(nanomp3_core::DecodeError::NoFrame)) { step(b.len(), n) } else { n.max(1) as u64 };
             s.skip(n);
-            // what looks like a frame of another rate is none
             let Ok(i) = r else { continue };
-            if i.sample_rate != self.rate || i.samples_produced == 0 { continue }
+            if i.samples_produced == 0 { continue }
+            // one that looks like a frame of another rate is none, three in a row are
+            if i.sample_rate != self.now {
+                self.next = (i.sample_rate, if self.next.0 == i.sample_rate { self.next.1 + 1 } else { 1 });
+                if self.next.1 < 3 { continue }
+                self.now = i.sample_rate;
+                self.turn = Turn::default();
+            }
+            self.next = (0, 0);
             let n = i.samples_produced;
             if i.channels.num() == 1 { for k in (0..n).rev() { out[2 * k] = out[k]; out[2 * k + 1] = out[k] } }
             out.truncate(n * 2);
+            if self.now != self.rate { self.turn.turn(out, self.now, self.rate) }
             return Some(())
         }
         None
     }
 }
+/// From one rate to another, in straight lines between the samples: for the odd part of a joined file only
+#[derive(Default)] struct Turn { last: [i16; 2], /** from the last sample of the piece before, in 65536ths */ at: u64 }
+impl Turn {
+    fn turn(&mut self, pcm: &mut Vec<i16>, from: u32, to: u32) {
+        let (n, step) = (pcm.len() as u64 / 2, ((from as u64) << 16) / to.max(1) as u64);
+        let mut out = Vec::with_capacity((n as usize * to as usize / from.max(1) as usize + 2) * 2);
+        while self.at >> 16 < n {
+            let (i, part) = ((self.at >> 16) as usize * 2, (self.at & 0xFFFF) as i64);
+            for c in 0..2 { let (a, b) = (if i == 0 { self.last[c] } else { pcm[i - 2 + c] } as i64, pcm[i + c] as i64); out.push((a + ((b - a) * part >> 16)) as i16) }
+            self.at += step.max(1);
+        }
+        self.at -= n << 16;
+        if let [.., l, r] = pcm[..] { self.last = [l, r] }
+        *pcm = out;
+    }
+}
 /// No frame in what there was: on, but not past one that only began there
 fn step(had: usize, taken: usize) -> u64 { if had == 16384 { taken.min(had - 4096) } else { taken }.max(1) as u64 }
 
-struct Note { frames: Option<u32>, places: Option<[u8; 100]>, delay: Option<u32>, padding: u32 }
+struct Note { frames: Option<u32>, bytes: Option<u32>, places: Option<[u8; 100]>, delay: Option<u32>, padding: u32 }
 impl Note {
     /// Xing's, with LAME's words behind it, in the bytes up to the end of a frame
     fn find(b: &[u8]) -> Option<Note> {
@@ -160,14 +189,15 @@ impl Note {
             let mark = b.get(at..at + 8)?;
             (&mark[..4] == b"Xing" || &mark[..4] == b"Info").then_some(at)
         })?;
-        let has = b[at + 7];
+        let (has, even) = (b[at + 7], &b[at..at + 4] == b"Xing");
         let mut b = &b[at + 8..];
         let mut take = |n: usize, want: bool| -> Option<&[u8]> { if !want { return None } let (a, c) = b.split_at_checked(n)?; b = c; Some(a) };
         let frames = take(4, has & 1 != 0).and_then(|b| b.try_into().ok()).map(u32::from_be_bytes);
-        take(4, has & 2 != 0);
-        let places = take(100, has & 4 != 0).and_then(|b| b.try_into().ok()).filter(|p: &[u8; 100]| p.is_sorted() && p[99] > 0);
+        let bytes = take(4, has & 2 != 0).and_then(|b| b.try_into().ok()).map(u32::from_be_bytes).filter(|n| *n > 0);
+        // Info: one rate of bits all through, and then the share of the bytes is nearer than a list in 256ths
+        let places = take(100, has & 4 != 0).filter(|_| even).and_then(|b| b.try_into().ok()).filter(|p: &[u8; 100]| p.is_sorted() && p[99] > 0);
         take(4, has & 8 != 0);
         let lame = take(36, true).filter(|l| l[0] != 0);
-        Some(Note { frames, places, delay: lame.map(|l| (l[21] as u32) << 4 | l[22] as u32 >> 4), padding: lame.map_or(0, |l| (l[22] as u32 & 15) << 8 | l[23] as u32) })
+        Some(Note { frames, bytes, places, delay: lame.map(|l| (l[21] as u32) << 4 | l[22] as u32 >> 4), padding: lame.map_or(0, |l| (l[22] as u32 & 15) << 8 | l[23] as u32) })
     }
 }

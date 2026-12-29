@@ -88,6 +88,78 @@ def songs():
     return bad + ([] if re.search(r'200000 damaged names, \d{5,} read, 0 bad', log) else log.splitlines()[-5:])
 
 
+def headers():
+    """whole music files whose headers mislead: made here of the good ones"""
+    folder, bad = OUT / 'headers', []
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+    def heard(name, b, ms=None):
+        """-> the numbers of a file, and its sound from ms on"""
+        f, raw = folder / name, folder / (name + '.raw')
+        f.write_bytes(b)
+        log = pc('songs', 'whole', f)
+        pc('songs', 'raw', f, raw, *([] if ms is None else [ms]))
+        n = re.search(r'(\d+) ms, .*?(\d+) frames', log)
+        return log, int(n[1]) if n else -1, int(n[2]) if n else -1, raw.read_bytes() if raw.exists() else b''
+    # a FLAC's list of places: one that is good, one past the end, one that is wrong, one that is empty
+    flac = (HERE / 'music/Album/b.flac').read_bytes()
+    points = [(0, 0), (4608, 1 << 40), (40000, 99), (50000, 1 << 63), (2 ** 64 - 1, 0)]
+    table = b''.join(s.to_bytes(8, 'big') + p.to_bytes(8, 'big') + b'\x12\x00' for s, p in points)
+    log, _, n, _ = heard('table.flac', flac[:42] + b'\x03' + len(table).to_bytes(3, 'big') + table + flac[42:])
+    if 'another sound' in log or n != 88200: bad.append(f'a FLAC with a wrong list of places: {log.strip()}')
+    # an MP3 whose encoder never came back to write the number of frames
+    a = (HERE / 'music/a.mp3').read_bytes()
+    at = next(i for i in (a.find(b'Xing'), a.find(b'Info')) if i >= 0)
+    log, ms, n, _ = heard('zero.mp3', a[:at + 8] + bytes(4) + a[at + 12:])
+    if n < 176400 or not 3500 < ms < 4700: bad.append(f'an MP3 of 0 frames, it says: {log.strip()}')
+    # one rate of bits all through, and a list of places that is a little wrong, as they all are
+    b = bytearray((HERE / 'damage/steady.mp3').read_bytes())
+    at = b.find(b'Info')
+    b[at + 16:at + 116] = bytes(min(255, i * 256 // 100 + 40) for i in range(100))
+    _, ms, n, _ = heard('steady.mp3', bytes(b))
+    left = len(heard('steady.mp3', bytes(b), ms // 2)[3]) // 4
+    # the first frames after a jump lack what the ones before them had left for them
+    if abs(left - n / 2) > 8 * 1152: bad.append(f'from the middle of {n} frames of an even MP3 {left} are left')
+    # two songs in one file, of different rates; the note in front speaks of the first only
+    first, second = (HERE / 'damage/steady.mp3').read_bytes(), (HERE / 'damage/other-rate.mp3').read_bytes()
+    log, _, n, raw = heard('joined.mp3', second + first * 6)
+    alone, own = heard('steady.mp3', first)[2], heard('other.mp3', second)[2]
+    want = own + 6 * alone * 48000 / 44100
+    if abs(n - want) > want / 50: bad.append(f'of two joined songs {n} frames are heard, not {want:.0f}')
+    # the second part is a tone of 600 a second still
+    tail = [int.from_bytes(raw[i:i + 2], 'little', signed=True) for i in range(len(raw) - 4 * 40000, len(raw) - 4 * 16000, 4)]
+    tone = sum(p < 0 <= q for p, q in zip(tail, tail[1:])) * 48000 / len(tail)
+    if abs(tone - 600) > 15: bad.append(f'the second of two joined songs sounds at {tone:.0f} a second, not 600')
+    return bad
+
+
+def huge():
+    """a script gives things sizes and places past 32 bits: nothing ends, and what is drawn in parts is right"""
+    bad = []
+    for v in ('0,0,1073741824,10', '0,0,10,1073741824', '0,0,2147483647,2147483647', '-2147483648,-2147483648,2147483647,2147483647', '2147483647,2147483647,5,5', '0,0,536870912,536870912'):
+        for w in ('base', SKIN):
+            log = pc('build/base.wal', '-' if w == 'base' else SKIN, OUT, f'resize:{"play" if w != "base" else "display"},{v}', 'wait:100', f'glide:{"probe" if w != "base" else "vis"},{v}', 'wait:1500', 'same')
+            if 'panicked' in log or ' 0 dots' not in log: bad.append(f'{v}: {log.strip()[-200:]}')
+    return bad
+
+
+def moved():
+    """the unit moves the open tile, of the same size: the skin goes with it although nothing in it changes"""
+    from PySide6.QtGui import QImage
+    root = OUT / 'moved/root'
+    app.data('moved').mkdir(parents=True)
+    p = subprocess.run([HERE / 'move-sim.py', '6', '-60', app.exe, '--id', hex(app.id), '--root', root, *f'--state 3,3 --shot 5.5,{OUT}/moved-1.png --shot 8.5,{OUT}/moved-2.png --exit-after 9'.split()], capture_output=True, text=True, timeout=300)
+    log = p.stdout + p.stderr
+    (OUT / 'moved/log.txt').write_text(log)
+    bad = lacks(log, 'place 8,320', 'place 8,260')
+    a, b = QImage(f'{OUT}/moved-1.png'), QImage(f'{OUT}/moved-2.png')
+    dots = [(x, y) for x in range(20, 740, 24) for y in range(520, 880, 12)]
+    seen = [a.pixel(x, y) for x, y in dots]
+    if len(set(seen)) < 5: bad.append('there is no skin in the picture')
+    wrong = sum(b.pixel(x, y - 60) != s for (x, y), s in zip(dots, seen))
+    return bad + [f'{wrong} of {len(dots)} dots did not go with the tile'] * (wrong > len(dots) // 50)
+
+
 def strange():
     """a stick of damaged songs in the unit's own 32-bit program: it names them, tries them all and gives the sound back"""
     folder = OUT / 'damaged-songs'
@@ -141,6 +213,17 @@ def radio():
     log, bad, _ = run('radio', ALL, '--car radio --exit-after 16')
     s = seconds(log)
     return bad + lacks(log, 'the car is told that the music has stopped', 'sound opens') + [f'the first song in two parts: {s}'] * (len(s) < 2 or not 3.5 < s[0] + s[1] < 6.5)
+
+
+def again():
+    """play, while the car has given the sound to another: the song goes on where it was, on the open tile and with the button beside the knob"""
+    bad = []
+    for name, how in (('again', '--state 6,3 --signal 8,touched,0,300,810 --signal 8.1,touched,2,300,810'), ('again-2', '--signal 8,keyed,16777344')):
+        log, more, _ = run(name, ALL, f'--car radio {how} --exit-after 12.5')
+        s = seconds(log)
+        bad += more + lacks(log, 'the car is told that the music has stopped', 'sound opens')
+        if len(s) < 2 or not 3.5 < s[0] + s[1] < 5: bad.append(f'{name}: the first song, of 4 s, in two parts: {s}')
+    return bad
 
 
 def refused():
@@ -211,8 +294,8 @@ def build():
 
 build()
 # these take all the processor's cores: beside them the simulators would be too slow for the touches
-results = {f.__name__: f() for f in (engine, damaged, songs) if not app.only or f.__name__ in app.only}
-results.update(app.together({f.__name__: f for f in (strange, plays, buttons, tile, seek, radio, refused, hidden, skin, bad_skin, kept)}))
+results = {f.__name__: f() for f in (engine, damaged, songs, headers, huge) if not app.only or f.__name__ in app.only}
+results.update(app.together({f.__name__: f for f in (strange, moved, again, plays, buttons, tile, seek, radio, refused, hidden, skin, bad_skin, kept)}))
 results.update(app.usual())
 if not app.only or 'page' in app.only: results['page'] = page()     # last and here: Qt wants the first thread
 app.report(results)

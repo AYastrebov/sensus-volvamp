@@ -126,6 +126,13 @@ fn main() {
                 println!("tap {v} at {x},{y}: {:?}", g.wishes.drain(..).collect::<Vec<_>>());
             }
             "shot" => { let t = std::time::Instant::now(); g.changed = true; g.draw(); let d = t.elapsed(); shot(&mut g, &format!("{}/{v}.ppm", a[3])); println!("drawn in {d:?}, views {:?}", g.views.iter().map(|v| (&g.windows[v.window].id[..], v.w, v.h, v.part, v.place)).collect::<Vec<_>>()) }
+            // what a script can do: ID,x,y,w,h
+            "resize" | "glide" => {
+                let mut v = v.split(','); let id = v.next().unwrap().to_lowercase();
+                let to: Vec<maki::Val> = v.map(|n| maki::Val::Int(n.parse().unwrap())).collect();
+                let Some(n) = g.windows.iter().flat_map(|w| w.layouts.clone()).find_map(|l| g.find(l, &id)) else { println!("no {id}"); continue };
+                if what == "resize" { g.ask(n, "resize", &to) } else { for (m, v) in ["settargetx", "settargety", "settargetw", "settargeth"].iter().zip(&to) { g.ask(n, m, std::slice::from_ref(v)) } g.ask(n, "settargetspeed", &[maki::Val::Num(1.0)]); g.ask(n, "gototarget", &[]) }
+            }
             "text" => { let n = g.windows.iter().flat_map(|w| w.layouts.clone()).find_map(|l| g.find(l, v)); println!("text {v}: {}", n.map_or("no such object".into(), |n| g.text_shown(n))) }
             "tree" => for n in 0..g.nodes.len() { let r = g.rect(n as u32); let o = &g.nodes[n]; println!("{n} {:?} {} #{} parent {:?} {:?} visible {} alpha {}", o.kind, o.tag, o.id, o.parent, r, o.visible, o.alpha) },
             _ => println!("? {s}"),

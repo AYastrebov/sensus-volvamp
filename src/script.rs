@@ -159,6 +159,8 @@ impl Gui {
         self.fire(Obj::Attr(a), "ondatachanged", &[]);
     }
 
+    /// As a script asks an object; for the tests
+    pub fn ask(&mut self, n: u32, m: &str, a: &[Val]) { self.call(0, Obj::Node(n), m, "", a); }
     fn call(&mut self, p: usize, o: Obj, m: &str, class: &str, a: &[Val]) -> Val {
         let i = |k: usize| a.get(k).map_or(0, |v| v.int());
         let f = |k: usize| a.get(k).map_or(0.0, |v| v.num());
@@ -263,6 +265,7 @@ impl Gui {
     fn object(&mut self, n: u32, m: &str, i: &dyn Fn(usize) -> i32, f: &dyn Fn(usize) -> f64, s: &dyn Fn(usize) -> String, a: &[Val]) -> Option<Val> {
         let int = |v: i32| Some(Val::Int(v));
         let done = Some(Val::Null);
+        let long = |k: usize| crate::gui::far(i(k) as i64);
         let u = n as usize;
         let window = self.windows.iter().position(|w| w.node == n);
         let kind = self.nodes[u].kind;
@@ -298,9 +301,9 @@ impl Gui {
             "getguirelatx" => return int((self.nodes[u].rel[0] != crate::gui::Rel::Fixed) as i32), "getguirelaty" => return int((self.nodes[u].rel[1] != crate::gui::Rel::Fixed) as i32), "getguirelatw" => return int((self.nodes[u].rel[2] != crate::gui::Rel::Fixed) as i32), "getguirelath" => return int((self.nodes[u].rel[3] != crate::gui::Rel::Fixed) as i32),
             "getautowidth" => return if kind == Kind::Text { let (t, font, size) = (self.text_shown(n), self.nodes[u].font.clone(), self.nodes[u].get("fontsize").map_or(14, number)); int(self.text_width(&font, size.clamp(5, 200), 0, &t)) } else { int(self.own_rect(n).w) }, "getautoheight" => return int(self.own_rect(n).h),
             // windows stay where the screen has room for them
-            "resize" => { if kind != Kind::Layout && window.is_none() { let o = &mut self.nodes[u]; (o.at.x, o.at.y, o.at.w, o.at.h) = (i(0), i(1), i(2), i(3)); self.changed = true } return done }
+            "resize" => { if kind != Kind::Layout && window.is_none() { let o = &mut self.nodes[u]; (o.at.x, o.at.y, o.at.w, o.at.h) = (long(0), long(1), long(2), long(3)); self.changed = true } return done }
             "clienttoscreenx" | "screentoclientx" | "clienttoscreeny" | "screentoclienty" | "clienttoscreenw" | "clienttoscreenh" | "screentoclientw" | "screentoclienth" => return int(i(0)),
-            "settargetx" => { self.nodes[u].goal.x = Some(i(0)); return done } "settargety" => { self.nodes[u].goal.y = Some(i(0)); return done } "settargetw" => { self.nodes[u].goal.w = Some(i(0)); return done } "settargeth" => { self.nodes[u].goal.h = Some(i(0)); return done }
+            "settargetx" => { self.nodes[u].goal.x = Some(long(0)); return done } "settargety" => { self.nodes[u].goal.y = Some(long(0)); return done } "settargetw" => { self.nodes[u].goal.w = Some(long(0)); return done } "settargeth" => { self.nodes[u].goal.h = Some(long(0)); return done }
             "settargeta" => { self.nodes[u].goal.a = Some(i(0).clamp(0, 255)); return done } "settargetspeed" => { self.nodes[u].goal.speed = f(0).clamp(0.0, 60.0); return done }
             "gototarget" => { let now = self.now; let o = &mut self.nodes[u]; o.goal.from = [o.at.x, o.at.y, o.at.w, o.at.h, o.alpha]; o.goal.since = now; o.goal.going = true; return done }
             "canceltarget" => { self.nodes[u].goal.going = false; return done } "isgoingtotarget" => return int(self.nodes[u].goal.going as i32),

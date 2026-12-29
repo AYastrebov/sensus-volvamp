@@ -4,6 +4,7 @@ lpc.flac: 44100 a second, 1 channels, 400 ms, 272 kbps, 17640 frames, sum a7dbea
 mpeg2.mp3: 22050 a second, 1 channels, 470 ms, 32 kbps, 10368 frames, sum 3aa10eb343314411
 noise.flac: 44100 a second, 2 channels, 150 ms, 1430 kbps, 6615 frames, sum 5d0104258658f879
 noise.mp3: 44100 a second, 2 channels, 400 ms, 151 kbps, 17640 frames, sum b6328da10bbebce5
+other-rate.mp3: 48000 a second, 1 channels, 1000 ms, 34 kbps, 48000 frames, sum 8695ae042be6a959
 pcm_alaw.wav: 22050 a second, 2 channels, 100 ms, 360 kbps, 2205 frames, sum 58e0c5dd09526295
 pcm_f32le.wav: 22050 a second, 2 channels, 100 ms, 1418 kbps, 2205 frames, sum f4f077c6f8ddf365
 pcm_f64le.wav: 22050 a second, 2 channels, 100 ms, 2829 kbps, 2205 frames, sum f4f077c6f8ddf365
@@ -12,6 +13,7 @@ pcm_s24le.wav: 22050 a second, 2 channels, 100 ms, 1066 kbps, 2205 frames, sum 4
 pcm_s32le.wav: 22050 a second, 2 channels, 100 ms, 1419 kbps, 2205 frames, sum 489527eedb3ee6f1
 pcm_u8.wav: 22050 a second, 2 channels, 100 ms, 359 kbps, 2205 frames, sum 15dc3f360b5dac6d
 six24.flac: 48000 a second, 6 channels, 100 ms, 1170 kbps, 4800 frames, sum 044bbed217e07f25
+steady.mp3: 44100 a second, 1 channels, 5000 ms, 32 kbps, 220500 frames, sum 41fb03220db09285
 tagged.flac: 44100 a second, 2 channels, 150 ms, 1432 kbps, 6615 frames, sum 5d0104258658f879
 vbr.mp3: 44100 a second, 2 channels, 400 ms, 53 kbps, 17640 frames, sum d0aeff139d463f65
 b.flac: 44100 a second, 2 channels, 2000 ms, 165 kbps, 88200 frames, sum 2f373635e07ade85

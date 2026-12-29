@@ -30,14 +30,14 @@ pub fn put(to: &mut Image, clip: &Rect, s: &Image, from: &Rect, r: &Rect, alpha:
     if v.empty() || from.empty() || alpha <= 0 { return }
     let a = (alpha.min(255) + (alpha > 127) as i32) as u32;
     // in dots from here on
-    let (fw, fh, rw, rh) = (from.w * s.k, from.h * s.k, r.w * to.k, r.h * to.k);
-    let step = ((fw as i64) << 16) / rw as i64;
+    let (fw, fh, rw, rh) = (from.w * s.k, from.h * s.k, r.w as i64 * to.k as i64, r.h as i64 * to.k as i64);
+    let step = ((fw as i64) << 16) / rw;
     for y in v.y * to.k..(v.y + v.h) * to.k {
-        let sy = from.y * s.k + ((y - r.y * to.k) as i64 * fh as i64 / rh as i64) as i32;
+        let sy = from.y * s.k + ((y as i64 - r.y as i64 * to.k as i64) * fh as i64 / rh) as i32;
         let at = (sy * s.w * s.k + from.x * s.k) as usize;
         let line = &s.px[at..at + fw as usize];
         let at = (y * to.w * to.k + v.x * to.k) as usize;
-        let mut x = (v.x - r.x) as i64 * to.k as i64 * step + step / 2;
+        let mut x = (v.x as i64 - r.x as i64) * to.k as i64 * step + step / 2;
         for d in &mut to.px[at..at + (v.w * to.k) as usize] {
             let p = line[((x >> 16) as usize).min(fw as usize - 1)];
             x += step;

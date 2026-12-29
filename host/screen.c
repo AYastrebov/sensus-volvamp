@@ -48,6 +48,8 @@ void screen_view(int n, const void *picture, int w, int h, const int *part, cons
   for (int i = 0; i < 4; i++) { v->part[i] = part[i]; v->place[i] = place[i]; }
 }
 
+void screen_place(int n, const int *place) { for (int i = 0; i < 4; i++) view[n].place[i] = place[i]; }
+
 static GLuint shader(GLenum kind, const char *text)
 {
   GLint ok = 0;

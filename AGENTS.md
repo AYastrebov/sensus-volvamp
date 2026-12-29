@@ -14,7 +14,7 @@ A tile app for Volvo Sensus head units (IHU): Windows CE 7 on ARM, Qt 5.1.0, 768
 - `tests/pc`: the engine on the PC. Build it from another folder (`cd / && cargo build --release --manifest-path ...`), for `.cargo/config.toml` here is the unit's. Its `src/main.rs` has the steps: `pc BASE.wal SKIN.wal OUT play wait:1000 tap:eq shot:name same`.
 - `pc songs whole|fuzz|write|raw`: music files on the PC (`tests/pc/src/songs.rs`). `tests/songs.txt` has the sum of the sound of each file in `tests/damage` and `tests/music`: it changes only when a decoder is meant to sound different. The PC counts in 64 bits and the unit in 32: the test `strange` plays damaged songs in the unit's own program.
 - `app.conf`: name, ID and version, for the manifest and the program.
-- `tests/run.py`: the program in the simulator and the page in the PC's Qt, with `kit/sim/ihu_app.py`.
+- `tests/run.py`: the program in the simulator and the page in the PC's Qt, with `kit/sim/ihu_app.py`. All runs go through `tests/sim.py`, which mends an error of the kit's simulator (a lock that waits for itself); it goes when the kit has that.
 - `tests/shots.py` (`make shots`): the pictures for `images/`, only ever with the app's own skin.
 - `site/page.json`: the texts and pictures of the landing page, which `kit/tools/ihu-site.py` makes with `app.conf` and GitHub serves on each push to `main` (`.github/workflows/pages.yml`). `make site` makes it in `build/site`. Keep it true to the README: what it does, and what has run in a car.
 - `kit/`: never edit it here. Change the kit in its own repository, then move the pin: `git -C kit fetch && git -C kit checkout <commit> && git add kit`.

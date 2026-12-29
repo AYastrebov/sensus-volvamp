@@ -14,7 +14,10 @@ from pathlib import Path
 
 KIT = Path(os.environ.get('KIT') or Path(__file__).resolve().parents[1] / 'kit')
 sys.path.insert(0, str(KIT / 'sim'))
+import ihu_app  # noqa: E402
 import ihu_logs  # noqa: E402
+import ihu_loop  # noqa: E402
+import ihu_trouble  # noqa: E402
 from ihu_app import App  # noqa: E402
 from PySide6.QtGui import QGuiApplication, QImage  # noqa: E402
 
@@ -23,7 +26,7 @@ QT = QGuiApplication([])      # first of all: Qt takes the thread that first use
 
 
 HERE = Path(__file__).resolve().parent
-ihu_logs.SIM = HERE / 'patient-sim.py'                     # it says why
+for m in (ihu_app, ihu_logs, ihu_loop, ihu_trouble): m.SIM = HERE / 'sim.py'      # it says why
 OUT = Path(sys.argv[2])
 SKIN, BASE = OUT / 'test.wal', HERE.parent / 'build/base.wal'
 # where things are on the full screen with the app's own skin: the player is 748 x 480 from 10,56 on, the list is below it, all twice as large as in base/
@@ -155,7 +158,7 @@ def moved():
     """the unit moves the open tile, of the same size: the skin goes with it although nothing in it changes"""
     root = OUT / 'moved/root'
     app.data('moved').mkdir(parents=True)
-    p = subprocess.run([HERE / 'move-sim.py', '6', '-60', app.exe, '--id', hex(app.id), '--root', root, *f'--state 3,3 --shot 5.5,{OUT}/moved-1.png --shot 8.5,{OUT}/moved-2.png --exit-after 9'.split()], capture_output=True, text=True, timeout=300)
+    p = subprocess.run([HERE / 'sim.py', '--move', '6', '-60', app.exe, '--id', hex(app.id), '--root', root, *f'--state 3,3 --shot 5.5,{OUT}/moved-1.png --shot 8.5,{OUT}/moved-2.png --exit-after 9'.split()], capture_output=True, text=True, timeout=300)
     log = p.stdout + p.stderr
     (OUT / 'moved/log.txt').write_text(log)
     bad = lacks(log, 'place 8,320', 'place 8,260')
@@ -177,7 +180,7 @@ def strange():
     # lengths in a tag that go past 32 bits: a PC's 64 do not notice
     for i, n in enumerate((0xFFFFFFEC, 0xFFFFFFFF, 0xFFFFFFF2, 0x7FFFFFFF)):
         (folder / f'00{i}.mp3').write_bytes(b'ID3\x03\x00\x40\x00\x00\x02\x00' + n.to_bytes(4, 'big') + bytes(300))
-    log, bad, _ = run('strange', ALL, '--exit-after 22', songs=folder)
+    log, bad, _ = run('strange', ALL, '--exit-after 40', songs=folder)
     return bad + lacks(log, '34 songs found', 'a song cannot be played', 'sound opens', 'is given back')
 
 

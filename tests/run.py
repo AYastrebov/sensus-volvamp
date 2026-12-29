@@ -14,6 +14,7 @@ from pathlib import Path
 
 KIT = Path(os.environ.get('KIT') or Path(__file__).resolve().parents[1] / 'kit')
 sys.path.insert(0, str(KIT / 'sim'))
+import ihu_logs  # noqa: E402
 from ihu_app import App  # noqa: E402
 from PySide6.QtGui import QGuiApplication, QImage  # noqa: E402
 
@@ -22,6 +23,7 @@ QT = QGuiApplication([])      # first of all: Qt takes the thread that first use
 
 
 HERE = Path(__file__).resolve().parent
+ihu_logs.SIM = HERE / 'patient-sim.py'                     # it says why
 OUT = Path(sys.argv[2])
 SKIN, BASE = OUT / 'test.wal', HERE.parent / 'build/base.wal'
 # where things are on the full screen with the app's own skin: the player is 748 x 480 from 10,56 on, the list is below it, all twice as large as in base/

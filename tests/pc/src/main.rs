@@ -5,6 +5,7 @@ extern crate alloc;
 #[path = "../../../src/wal.rs"] #[allow(dead_code)] mod wal;
 #[path = "../../../src/png.rs"] mod png;
 #[path = "../../../src/xml.rs"] mod xml;
+#[path = "../../../src/tags.rs"] mod tags;
 #[path = "../../../src/names.rs"] mod names;
 #[path = "../../../src/maki.rs"] #[allow(dead_code)] mod maki;
 #[path = "../../../src/skin.rs"] #[allow(dead_code)] mod skin;
@@ -58,11 +59,31 @@ fn fuzz(base: &str, skin: &str, many: u64) {
     }); });
     println!("{many} damaged skins, {} opened, {} bad", opened.into_inner(), bad.into_inner());
 }
+/// The same for the names in songs' files, of which the app reads the first 128 KB
+fn fuzz_tags(many: u64, files: &[String]) {
+    let good: Vec<Vec<u8>> = files.iter().map(|f| { let mut b = std::fs::read(f).unwrap(); b.truncate(128 << 10); b }).collect();
+    std::panic::set_hook(Box::new(|i| println!("panicked at {i}")));
+    let (mut bad, mut named) = (0, 0);
+    for n in 0..many {
+        let mut x = n.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+        let mut next = |below: usize| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; (x >> 11) as usize % below.max(1) };
+        let mut b = good[next(good.len())].clone();
+        if next(4) == 0 { b.truncate(next(300)) }
+        // the names are near the start
+        for _ in 0..next(8) { if !b.is_empty() { let i = next(b.len().min(400)); b[i] = match next(5) { 0 => 0, 1 => 255, 2 => 0x40, 3 => b[i] ^ 1 << next(8), _ => next(256) as u8 } } }
+        let since = std::time::Instant::now();
+        let r = std::panic::catch_unwind(|| tags::title(&b));
+        named += matches!(r, Ok(Some(_))) as u32;
+        if r.is_err() || since.elapsed().as_secs() > 1 { println!("damage {n}: {}", if r.is_err() { "a panic" } else { "slow" }); bad += 1 }
+    }
+    println!("{many} damaged names, {named} read, {bad} bad");
+}
 const FONT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fonts/LiberationSans-Regular.ttf");
 
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     if a[1] == "fuzz" { return fuzz(&a[2], &a[3], a[4].parse().unwrap()) }
+    if a[1] == "tags" { return fuzz_tags(a[2].parse().unwrap(), &a[3..]) }
     let read = |p: &str| wal::Wal::open(std::fs::read(p).unwrap());
     let mut archives = Vec::new();
     if a[2] != "-" { match read(&a[2]) { Ok(w) => archives.push(w), Err(e) => { println!("refused: {e}"); return } } }

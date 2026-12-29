@@ -22,7 +22,10 @@ fn id3(b: &[u8]) -> Option<String> {
     let version = *b.get(3)?;
     let end = (10 + seven(b.get(6..10)?)).min(b.len());
     let (mut at, name, head) = (10, if version == 2 { 3 } else { 4 }, if version == 2 { 6 } else { 10 });
-    if version > 2 && b[5] & 0x40 != 0 { at += if version == 4 { seven(b.get(10..14)?) } else { 4 + plain(b.get(10..14)?) } }
+    if version > 2 && b[5] & 0x40 != 0 {
+        // the unit counts in 32 bits: a length from a file may go past them
+        at = if version == 4 { seven(b.get(10..14)?) } else { plain(b.get(10..14)?).checked_add(4)? }.checked_add(at).filter(|a| *a < end)?
+    }
     let (mut artist, mut title) = (String::new(), String::new());
     while at + head < end && b[at] != 0 {
         let n = match version { 2 => plain(&b[at + 3..at + 6]), 4 => seven(&b[at + 4..at + 8]), _ => plain(&b[at + 4..at + 8]) };
@@ -44,14 +47,14 @@ fn flac(b: &[u8]) -> Option<String> {
         at += 4 + n;
     }
     at += 4;
-    at = at.checked_add(4 + little(at)?)?;
+    at = little(at)?.checked_add(4)?.checked_add(at)?;
     let many = little(at)?;
     at += 4;
     let (mut artist, mut title) = (String::new(), String::new());
     for _ in 0..many.min(500) {
         let n = little(at)?;
-        let Some(c) = at.checked_add(4 + n).and_then(|e| b.get(at + 4..e)) else { break };
-        at += 4 + n;
+        let Some((c, e)) = n.checked_add(at + 4).and_then(|e| Some((b.get(at + 4..e)?, e))) else { break };
+        at = e;
         let Some(i) = c.iter().position(|c| *c == b'=') else { continue };
         if c[..i].eq_ignore_ascii_case(b"title") { title = words(3, &c[i + 1..]) } else if c[..i].eq_ignore_ascii_case(b"artist") { artist = words(3, &c[i + 1..]) }
     }

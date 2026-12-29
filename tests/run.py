@@ -30,11 +30,11 @@ OPEN = [(3, *FILES), (4, *ROW(0))]                         # the list of the sti
 ALL = OPEN + [(5, *ADD_ALL)]
 
 
-def run(name, taps, args, stick=True, before=None):
+def run(name, taps, args, stick=True, before=None, songs=HERE / 'music'):
     """taps: (second, x, y). -> (log, what is wrong, the app's folder on the unit)"""
     def fill(root):
         if stick:
-            shutil.copytree(HERE / 'music', root / 'UH1', dirs_exist_ok=True)
+            shutil.copytree(songs, root / 'UH1', dirs_exist_ok=True)
             shutil.copy(SKIN, root / 'UH1/test.wal')
         if before: before(app.data(name))
     touch = ' '.join(f'--signal {t},touched,0,{x},{y} --signal {t + 0.1:.2f},touched,2,{x},{y}' for t, x, y in taps)
@@ -75,6 +75,34 @@ def engine():
 def damaged():
     log = pc('fuzz', 'build/base.wal', SKIN, 20000)
     return [] if re.search(r'20000 damaged skins, \d{4,} opened, 0 bad', log) else log.splitlines()[-5:]
+
+
+def songs():
+    """damaged music files against the real decoders, on this computer with clang's checks for memory; then their names"""
+    files = sorted(str(f) for d in ('damage', 'music') for f in (HERE / d).rglob('*') if f.is_file())
+    log = subprocess.run([OUT / 'songs', 'whole', *files], capture_output=True, text=True, timeout=60).stdout
+    bad = [ln for ln in log.splitlines() if ': plays' not in ln and 'd.mp3' not in ln]     # d.mp3 is no song
+    if log.count(': plays') < 19: bad.append('too few songs play undamaged')
+    parts = [subprocess.Popen([OUT / 'songs', str(i * 25000), str((i + 1) * 25000), *files], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for i in range(4)]
+    for p in parts:
+        log = p.communicate(timeout=300)[0]
+        if p.returncode or not re.search(r'25000 damaged songs, \d{5} opened, \d{5} sounded, 0 bad', log): bad += log.splitlines()[:12]
+    log = pc('tags', 200000, *files)
+    return bad + ([] if re.search(r'200000 damaged names, \d{5,} read, 0 bad', log) else log.splitlines()[-5:])
+
+
+def strange():
+    """a stick of damaged songs in the unit's own 32-bit program: it names them, tries them all and gives the sound back"""
+    folder = OUT / 'damaged-songs'
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+    files = sorted(str(f) for f in (HERE / 'damage').iterdir())
+    subprocess.run([OUT / 'songs', 'write', folder, '100', '130', *files], check=True)
+    # lengths in a tag that go past 32 bits: a PC's 64 do not notice
+    for i, n in enumerate((0xFFFFFFEC, 0xFFFFFFFF, 0xFFFFFFF2, 0x7FFFFFFF)):
+        (folder / f'00{i}.mp3').write_bytes(b'ID3\x03\x00\x40\x00\x00\x02\x00' + n.to_bytes(4, 'big') + bytes(300))
+    log, bad, _ = run('strange', ALL, '--exit-after 22', songs=folder)
+    return bad + lacks(log, '34 songs found', 'a song cannot be played', 'sound opens', 'is given back')
 
 
 def plays():
@@ -182,10 +210,12 @@ def build():
     p = subprocess.run(['cargo', 'build', '--release', '-q', '--manifest-path', HERE / 'pc/Cargo.toml'], cwd='/', capture_output=True, text=True)
     if p.returncode: sys.exit(p.stderr)
     subprocess.run([sys.executable, HERE / 'make-skin.py', SKIN], check=True)
+    p = subprocess.run([HERE / 'songs/build.sh', OUT.resolve() / 'songs'], capture_output=True, text=True, env={**os.environ, 'KIT': str(KIT.resolve())})
+    if p.returncode: sys.exit(p.stderr)
 
 
 build()
-results = app.together({f.__name__: f for f in (engine, damaged, plays, buttons, tile, seek, radio, refused, hidden, skin, bad_skin, kept)})
+results = app.together({f.__name__: f for f in (engine, damaged, songs, strange, plays, buttons, tile, seek, radio, refused, hidden, skin, bad_skin, kept)})
 results.update(app.usual())
 if not app.only or 'page' in app.only: results['page'] = page()     # last and here: Qt wants the first thread
 app.report(results)

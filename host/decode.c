@@ -6,7 +6,7 @@
 void *malloc(size_t n)
 {
   if (n > 0x4000000) return 0;
-  size_t *p = ihu_alloc(n + 8);
+  size_t *p = ihu_alloc(n + 2 * sizeof *p);
   if (!p) return 0;
   p[0] = n;
   return p + 2;
@@ -24,6 +24,7 @@ void *realloc(void *p, size_t n)
 #define DR_FLAC_NO_STDIO
 #define DR_FLAC_NO_SIMD
 #define DR_FLAC_NO_CRC
+#define DR_FLAC_NO_OGG
 #define DR_WAV_IMPLEMENTATION
 #define DR_WAV_NO_STDIO
 #pragma clang diagnostic push

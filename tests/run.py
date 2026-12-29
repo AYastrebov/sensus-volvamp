@@ -15,8 +15,10 @@ from pathlib import Path
 KIT = Path(os.environ.get('KIT') or Path(__file__).resolve().parents[1] / 'kit')
 sys.path.insert(0, str(KIT / 'sim'))
 from ihu_app import App  # noqa: E402
+from PySide6.QtGui import QGuiApplication, QImage  # noqa: E402
 
 app = App(sys.argv[1], sys.argv[2], sys.argv[3:])
+QT = QGuiApplication([])      # first of all: Qt takes the thread that first uses it for its main one. If that were the one of `moved`, `page` would wait for ever
 
 
 HERE = Path(__file__).resolve().parent
@@ -149,7 +151,6 @@ def huge():
 
 def moved():
     """the unit moves the open tile, of the same size: the skin goes with it although nothing in it changes"""
-    from PySide6.QtGui import QImage
     root = OUT / 'moved/root'
     app.data('moved').mkdir(parents=True)
     p = subprocess.run([HERE / 'move-sim.py', '6', '-60', app.exe, '--id', hex(app.id), '--root', root, *f'--state 3,3 --shot 5.5,{OUT}/moved-1.png --shot 8.5,{OUT}/moved-2.png --exit-after 9'.split()], capture_output=True, text=True, timeout=300)

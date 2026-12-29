@@ -31,12 +31,11 @@ The program also contains, under the MIT licence (the text above, with these lin
 - `libm`: Copyright (c) 2018 Jorge Aparicio; Copyright (c) 2005-2020 Rich Felker, et al.
 - `miniz_oxide`: Copyright (c) 2017 and 2020 Frommi, and oyvindln; from miniz, Copyright 2013-2014 RAD Game Tools and Valve Software,
   Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC. `adler2`: Copyright (C) Jonas Schievink.
+- `nanomp3-core`: Copyright (c) 2025 Robert B. Langer (https://github.com/robbie01/nanomp3), a port of minimp3 by lieff (CC0).
 - `ttf-parser`: Copyright (c) 2018 Yevhenii Reizner. `core_maths`: Copyright (c) 2024 Robert Bastian.
 
 `ab_glyph`, `ab_glyph_rasterizer` and `owned_ttf_parser` (Copyright Alex Butler) are used under the Apache License 2.0, unchanged:
 https://www.apache.org/licenses/LICENSE-2.0
-
-`dr_mp3`, `dr_flac` and `dr_wav` by David Reid (https://github.com/mackron/dr_libs) are in the public domain. dr_mp3 is based on minimp3 by lieff (CC0).
 
 The format of a skin's scripts and the names of their functions were learnt from Webamp Modern (https://github.com/captbaritone/webamp, MIT,
 Jordan Eldredge). `src/names.rs` is made from its object tables.

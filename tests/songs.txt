@@ -1,0 +1,20 @@
+adpcm_ima_wav.wav: 22050 a second, 2 channels, 100 ms, 253 kbps, 2205 frames, sum c8ce3e35709cc0f1
+adpcm_ms.wav: 22050 a second, 2 channels, 100 ms, 255 kbps, 2205 frames, sum 13dcde38fe7e5f6d
+lpc.flac: 44100 a second, 1 channels, 400 ms, 272 kbps, 17640 frames, sum a7dbeaaedcd6e9a5
+mpeg2.mp3: 22050 a second, 1 channels, 470 ms, 32 kbps, 10368 frames, sum 3aa10eb343314411
+noise.flac: 44100 a second, 2 channels, 150 ms, 1430 kbps, 6615 frames, sum 5d0104258658f879
+noise.mp3: 44100 a second, 2 channels, 400 ms, 151 kbps, 17640 frames, sum b6328da10bbebce5
+pcm_alaw.wav: 22050 a second, 2 channels, 100 ms, 360 kbps, 2205 frames, sum 58e0c5dd09526295
+pcm_f32le.wav: 22050 a second, 2 channels, 100 ms, 1418 kbps, 2205 frames, sum f4f077c6f8ddf365
+pcm_f64le.wav: 22050 a second, 2 channels, 100 ms, 2829 kbps, 2205 frames, sum f4f077c6f8ddf365
+pcm_mulaw.wav: 22050 a second, 2 channels, 100 ms, 360 kbps, 2205 frames, sum 60de963e3f8f0b9d
+pcm_s24le.wav: 22050 a second, 2 channels, 100 ms, 1066 kbps, 2205 frames, sum 489527eedb3ee6f1
+pcm_s32le.wav: 22050 a second, 2 channels, 100 ms, 1419 kbps, 2205 frames, sum 489527eedb3ee6f1
+pcm_u8.wav: 22050 a second, 2 channels, 100 ms, 359 kbps, 2205 frames, sum 15dc3f360b5dac6d
+six24.flac: 48000 a second, 6 channels, 100 ms, 1170 kbps, 4800 frames, sum 044bbed217e07f25
+tagged.flac: 44100 a second, 2 channels, 150 ms, 1432 kbps, 6615 frames, sum 5d0104258658f879
+vbr.mp3: 44100 a second, 2 channels, 400 ms, 53 kbps, 17640 frames, sum d0aeff139d463f65
+b.flac: 44100 a second, 2 channels, 2000 ms, 165 kbps, 88200 frames, sum 2f373635e07ade85
+c.wav: 48000 a second, 1 channels, 1000 ms, 768 kbps, 48000 frames, sum ff7d9b85ce2f7785
+d.mp3: neither MP3, FLAC nor WAV, or damaged
+a.mp3: 44100 a second, 2 channels, 4000 ms, 65 kbps, 176400 frames, sum a0029ccb3b957779

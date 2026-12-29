@@ -1,17 +1,13 @@
 // SPDX-License-Identifier: MIT
 //! Plays one song at a time on a thread of its own: reading a stick and decoding must not hold up the screen, nor the screen the sound.
 //! Orders go in through a queue; what is played comes back as plain numbers.
-use alloc::{string::String, vec, vec::Vec};
+use alloc::{boxed::Box, string::String, vec, vec::Vec};
 use core::{cell::UnsafeCell, ffi::c_void, ptr::null_mut, sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU8, Ordering::{Acquire, Relaxed, Release}}};
-use crate::{disk::wide, tone::{Ear, Setting, Tone}};
+use crate::{disk::File, song::Song, tone::{Ear, Setting, Tone}};
 
 extern "C" {
     fn host_thread(work: unsafe extern "C" fn(*mut c_void) -> u32, arg: *mut c_void) -> i32;
     #[link_name = "ihu_x_Sleep"] fn Sleep(ms: u32);
-    fn song_open(path: *const u16, rate: *mut i32, channels: *mut i32, ms: *mut u32, kbps: *mut u32) -> *mut c_void;
-    fn song_read(song: *mut c_void, to: *mut i16, frames: i32) -> i32;
-    fn song_seek(song: *mut c_void, ms: u32) -> i32;
-    fn song_close(song: *mut c_void);
     fn sound_open(rate: i32) -> i32;
     fn sound_put(s: *const i16, number: i32) -> i32;
     fn sound_waiting(playing: *mut i32) -> i32;
@@ -50,7 +46,7 @@ pub fn bars() -> [u8; 22] { let h = &HEARD[NUMBER.load(Relaxed) as usize % 32]; 
 
 pub fn start() -> bool { GONE.store(false, Relaxed); let ok = unsafe { host_thread(work, null_mut()) } != 0; if !ok { GONE.store(true, Relaxed) } ok }
 
-struct Deck { song: *mut c_void, id: u32, rate: i32, length: u32, base: u32, first: i32, number: i32, open: bool, over: bool, state: u32, tone: Tone, setting: Setting }
+struct Deck { song: Option<Song>, id: u32, rate: i32, length: u32, base: u32, first: i32, number: i32, open: bool, over: bool, state: u32, tone: Tone, setting: Setting }
 impl Deck {
     fn state(&mut self, s: u32) { self.state = s; STATE.store(s, Release) }
     fn hush(&mut self) { if self.open { unsafe { sound_close() } self.open = false } }
@@ -70,39 +66,39 @@ impl Deck {
     fn go_to(&mut self, ms: u32) {
         self.hush();
         let ms = if self.length > 0 { ms.min(self.length) } else { ms };
-        let good = ms == 0 && self.number + 1 == self.first && !self.over || unsafe { song_seek(self.song, ms) } != 0;
+        let good = ms == 0 && self.number + 1 == self.first && !self.over || self.song.as_mut().is_some_and(|s| s.seek(ms));
         self.base = if good { ms } else { 0 };
         self.over = false;
         self.first = self.number + 1;
         self.tone.clear();
         AT.store(self.base, Relaxed);
     }
-    fn close(&mut self) { if !self.song.is_null() { unsafe { song_close(self.song) } self.song = null_mut() } }
     fn obey(&mut self, o: Order) -> bool {
         match o {
             Order::Play { path, id, at, paused } => {
                 // the end of the last song may still sound: only a song that is stopped in its middle is cut off
                 self.hush();
-                self.close();
+                self.song = None;
                 self.id = id;
                 ID.store(id, Relaxed);
-                let (mut rate, mut channels, mut ms, mut kbps) = (0, 0, 0, 0);
-                self.song = unsafe { song_open(wide(&path).as_ptr(), &mut rate, &mut channels, &mut ms, &mut kbps) };
-                if self.song.is_null() { self.state(STOPPED); FAILED.store(id, Release); return true }
+                let song = File::open(&path).ok_or("cannot be opened").and_then(|mut f| Song::open(f.size, Box::new(move |place, to| f.read(place, to))));
+                let song = match song { Ok(s) => s, Err(e) => { crate::log(e); self.state(STOPPED); FAILED.store(id, Release); return true } };
+                let (rate, channels, ms, kbps) = (song.rate as i32, song.channels, song.ms, song.kbps);
+                self.song = Some(song);
                 (self.rate, self.length, self.over, self.base) = (rate, ms, false, 0);
                 self.first = self.number + 1;
-                for (to, v) in [(&LENGTH, ms), (&KBPS, kbps), (&RATE, rate as u32), (&CHANNELS, channels as u32), (&AT, 0)] { to.store(v, Relaxed) }
+                for (to, v) in [(&LENGTH, ms), (&KBPS, kbps), (&RATE, rate as u32), (&CHANNELS, channels), (&AT, 0)] { to.store(v, Relaxed) }
                 self.tone.clear();
                 self.tone.set(&self.setting, rate);
                 if at > 0 { self.go_to(at) }
                 self.state(if paused { PAUSED } else { PLAYING });
             }
             Order::Pause => if self.state == PLAYING || self.state == TAKEN { let at = self.place(); if self.open { self.go_to(at) } self.state(PAUSED) },
-            Order::Resume => if !self.song.is_null() { self.state(PLAYING) },
-            Order::Stop => { self.hush(); self.close(); AT.store(0, Relaxed); self.state(STOPPED); unsafe { sound_idle() } }
-            Order::Seek(ms) => if !self.song.is_null() { self.go_to(ms) },
+            Order::Resume => if self.song.is_some() { self.state(PLAYING) },
+            Order::Stop => { self.hush(); self.song = None; AT.store(0, Relaxed); self.state(STOPPED); unsafe { sound_idle() } }
+            Order::Seek(ms) => if self.song.is_some() { self.go_to(ms) },
             Order::Tone(s) => { self.setting = s; if self.rate > 0 { self.tone.set(&s, self.rate) } }
-            Order::Quit => { self.hush(); self.close(); unsafe { sound_idle() } return false }
+            Order::Quit => { self.hush(); self.song = None; unsafe { sound_idle() } return false }
         }
         true
     }
@@ -115,7 +111,7 @@ impl Deck {
 
 unsafe extern "C" fn work(_: *mut c_void) -> u32 {
     let quiet = Setting { volume: 0, balance: 0, on: false, preamp: 0, bands: [0; 10] };
-    let mut d = Deck { song: null_mut(), id: 0, rate: 0, length: 0, base: 0, first: 1, number: 0, open: false, over: false, state: STOPPED, tone: Tone::new(), setting: quiet };
+    let mut d = Deck { song: None, id: 0, rate: 0, length: 0, base: 0, first: 1, number: 0, open: false, over: false, state: STOPPED, tone: Tone::new(), setting: quiet };
     let ear = Ear::new();
     let mut s = vec![0i16; FRAMES * 2];
     loop {
@@ -133,7 +129,7 @@ unsafe extern "C" fn work(_: *mut c_void) -> u32 {
             if sound_waiting(&mut n) == 0 { d.hush(); d.state(STOPPED); ENDED.store(d.id, Release) } else { Sleep(10) }
             continue;
         }
-        let got = song_read(d.song, s.as_mut_ptr(), FRAMES as i32).max(0) as usize;
+        let got = d.song.as_mut().map_or(0, |song| song.read(&mut s));
         if got < FRAMES { d.over = true; s[got * 2..].fill(0); if got == 0 { continue } }
         // the bars show the music, whatever the volume is
         for (to, v) in HEARD[(d.number + 1) as usize % 32].iter().zip(ear.hear(&s, d.rate)) { to.store(v, Relaxed) }

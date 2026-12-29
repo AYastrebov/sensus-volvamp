@@ -12,6 +12,11 @@ extern crate alloc;
 #[path = "../../../src/paint.rs"] mod paint;
 #[path = "../../../src/script.rs"] #[allow(dead_code)] mod script;
 #[path = "../../../src/gui.rs"] #[allow(dead_code)] mod gui;
+#[path = "../../../src/source.rs"] mod source;
+#[path = "../../../src/flac.rs"] mod flac;
+#[path = "../../../src/wav.rs"] mod wav;
+#[path = "../../../src/song.rs"] mod song;
+mod songs;
 use gui::*;
 
 const W: i32 = 748; const H: i32 = 856;
@@ -83,6 +88,7 @@ const FONT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fonts/LiberationS
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     if a[1] == "fuzz" { return fuzz(&a[2], &a[3], a[4].parse().unwrap()) }
+    if a[1] == "songs" { return songs::main(&a[2..]) }
     if a[1] == "tags" { return fuzz_tags(a[2].parse().unwrap(), &a[3..]) }
     let read = |p: &str| wal::Wal::open(std::fs::read(p).unwrap());
     let mut archives = Vec::new();

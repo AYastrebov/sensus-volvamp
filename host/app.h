@@ -1,15 +1,9 @@
 /* SPDX-License-Identifier: MIT
- * Between the parts of the program: sound.c, decode.c and screen.c here, src/lib.rs and src/player.rs in Rust */
+ * Between the parts of the program: sound.c and screen.c here, src/lib.rs and src/player.rs in Rust */
 #pragma once
 #include <ihu/ihu.h>
 #include "tile.h"
 #include "log.h"
-
-/* decode.c: a file of music, 16 bits stereo. The player's thread only */
-void *song_open(const wchar_t *path, int *rate, int *channels, unsigned *ms, unsigned *kbps);
-int song_read(void *song, short *stereo, int frames);     /* 0 at the end */
-int song_seek(void *song, unsigned ms);
-void song_close(void *song);
 
 /* sound.c. The player's thread only, but for sound_whose */
 enum { SOUND_FRAMES = 2048, SOUND_BUFFERS = 16 };

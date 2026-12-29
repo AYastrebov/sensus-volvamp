@@ -12,6 +12,8 @@ extern "C" {
     #[link_name = "ihu_x_FindClose"] fn FindClose(h: Handle) -> i32;
     #[link_name = "ihu_x_CreateFileW"] fn CreateFileW(name: *const u16, access: u32, share: u32, sa: Handle, how: u32, flags: u32, like: Handle) -> Handle;
     #[link_name = "ihu_x_ReadFile"] fn ReadFile(h: Handle, to: *mut u8, n: u32, got: *mut u32, o: Handle) -> i32;
+    #[link_name = "ihu_x_GetFileSize"] fn GetFileSize(h: Handle, high: *mut u32) -> u32;
+    #[link_name = "ihu_x_SetFilePointer"] fn SetFilePointer(h: Handle, to: i32, high: *mut i32, from: u32) -> u32;
     #[link_name = "ihu_x_WriteFile"] fn WriteFile(h: Handle, from: *const u8, n: u32, put: *mut u32, o: Handle) -> i32;
     #[link_name = "ihu_x_FlushFileBuffers"] fn FlushFileBuffers(h: Handle) -> i32;
     #[link_name = "ihu_x_CloseHandle"] fn CloseHandle(h: Handle) -> i32;
@@ -38,6 +40,29 @@ pub fn list(pattern: &str) -> Vec<Item> {
     all
 }
 pub fn sticks() -> Vec<String> { list("\\UH*").into_iter().filter(|i| i.folder).map(|i| format!("\\{}", i.name)).collect() }
+
+/// A file that stays open, to be read at any place
+pub struct File { h: Handle, pub size: u64 }
+impl File {
+    pub fn open(path: &str) -> Option<File> {
+        let h = unsafe { CreateFileW(wide(path).as_ptr(), 0x8000_0000, 1, null_mut(), 3, 0x80, null_mut()) };
+        if h as usize == BAD { return None }
+        let mut high = 0;
+        let low = unsafe { GetFileSize(h, &mut high) };
+        Some(File { h, size: (high as u64) << 32 | low as u64 })
+    }
+    /// How many bytes came; 0 at the end or if the stick is gone
+    pub fn read(&mut self, place: u64, to: &mut [u8]) -> usize {
+        let (mut high, mut got) = ((place >> 32) as i32, 0);
+        unsafe {
+            // a failure and the last place of 4 GB look the same: no song ends there
+            if SetFilePointer(self.h, place as u32 as i32, &mut high, 0) == u32::MAX { return 0 }
+            if ReadFile(self.h, to.as_mut_ptr(), to.len() as u32, &mut got, null_mut()) == 0 { return 0 }
+        }
+        (got as usize).min(to.len())
+    }
+}
+impl Drop for File { fn drop(&mut self) { unsafe { CloseHandle(self.h); } } }
 
 /// The first bytes of a file, `most` at the most. None: it cannot be read
 pub fn head(path: &str, most: usize) -> Option<Vec<u8>> {

@@ -3,7 +3,7 @@
 //! The kit's tile.cpp calls the on_ functions, all on Qt's thread. Touches wait for the next beat, so that nothing runs inside of something else.
 #![no_std]
 extern crate alloc;
-mod disk; mod heap; #[allow(dead_code)] mod gui; #[allow(dead_code)] mod maki; mod names; mod paint; mod player; mod png; #[allow(dead_code)] mod script; #[allow(dead_code)] mod skin; mod tags; mod tone; #[allow(dead_code)] mod wal; mod xml;
+mod disk; mod flac; mod heap; #[allow(dead_code)] mod gui; #[allow(dead_code)] mod maki; mod names; mod paint; mod player; mod png; #[allow(dead_code)] mod script; #[allow(dead_code)] mod skin; mod song; mod source; mod tags; mod tone; #[allow(dead_code)] mod wal; mod wav; mod xml;
 #[path = "../kit/rust/unit.rs"] #[allow(dead_code)] mod unit;
 
 use alloc::{collections::VecDeque, format, string::{String, ToString}, vec, vec::Vec};

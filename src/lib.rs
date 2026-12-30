@@ -1,48 +1,22 @@
 // SPDX-License-Identifier: MIT
 //! Between the unit and the parts of VolvAmp: the skin (gui.rs and what it uses), the player on its own thread (player.rs), the disk.
-//! The kit's tile.cpp calls the on_ functions, all on Qt's thread. Touches wait for the next beat, so that nothing runs inside of something else.
+//! The moments of the app are those of the kit's crate `sensus`, all on Qt's thread; what the page tells waits there for the next beat.
 #![no_std]
 extern crate alloc;
-mod cover; mod disk; mod flac; mod heap; #[allow(dead_code)] mod gui; #[allow(dead_code)] mod maki; mod names; mod paint; mod player; mod png; #[allow(dead_code)] mod script; #[allow(dead_code)] mod skin; mod song; mod source; mod tags; mod tone; #[allow(dead_code)] mod wal; mod wav; mod xml;
-#[path = "../kit/rust/unit.rs"] #[allow(dead_code)] mod unit;
+mod cover; mod disk; mod flac; #[allow(dead_code)] mod gui; #[allow(dead_code)] mod maki; mod names; mod paint; mod player; mod png; #[allow(dead_code)] mod script; #[allow(dead_code)] mod skin; mod song; mod source; mod tags; mod tone; #[allow(dead_code)] mod wal; mod wav; mod xml;
 
 use alloc::{collections::VecDeque, format, string::{String, ToString}, vec, vec::Vec};
-use core::{cell::RefCell, fmt::Write, mem::take, sync::atomic::{AtomicBool, Ordering::{Acquire, Relaxed}}};
+use core::{fmt::Write, mem::take, sync::atomic::Ordering::{Acquire, Relaxed}};
 use gui::{Entry, Gui, Playing, Song, Wish};
 use player::Order;
-use unit::News;
+use sensus::{log, now, page, unit::{self, News}};
 
-#[repr(C)] pub struct Place { x: i32, y: i32, w: i32, h: i32, banner: i32, state: i32 }
 extern "C" { fn font_open(size: *mut u32) -> *const u8; fn font_good();
-    #[link_name = "ihu_x_GetTickCount"] fn GetTickCount() -> u32;
-    #[link_name = "ihu_x_Sleep"] fn Sleep(ms: u32);
-    fn host_log(utf16: *const u16);
-    fn host_fail() -> !;
-    fn tile_dir() -> *const u16;
-    fn tile_base() -> *const u16;
-    fn tile_place() -> *const Place;
-    fn tile_shown() -> i32;
-    fn tile_redraw();
-    fn tile_full_screen();
     fn screen_load() -> i32;
     fn screen_view(n: i32, picture: *const u32, w: i32, h: i32, part: *const i32, place: *const i32);
     fn screen_place(n: i32, place: *const i32);
 }
-
-#[global_allocator] static HEAP: heap::Heap = heap::Heap::new();
-
-/// Other apps can read the log: numbers only, never the name of a file or a song.
-fn log(s: &str) { unsafe { host_log(disk::wide(&format!("[amp] {s}")).as_ptr()) } }
-static FAILING: AtomicBool = AtomicBool::new(false);
-#[panic_handler] fn panic(i: &core::panic::PanicInfo) -> ! {
-    if FAILING.swap(true, Relaxed) {
-        const TEXT: &[u8] = b"[amp] out of memory, or failed twice\0";
-        const WIDE: [u16; TEXT.len()] = { let (mut w, mut i) = ([0; TEXT.len()], 0); while i < w.len() { w[i] = TEXT[i] as u16; i += 1 } w };
-        unsafe { host_log(WIDE.as_ptr()); host_fail() }
-    }
-    match i.location() { Some(l) => log(&format!("panicked at {}:{}", l.file(), l.line())), None => log("panicked") } // the message may hold a text of the skin
-    unsafe { host_fail() }
-}
+sensus::app! { App, "amp", app_touch(what, x, y) => touched, app_key(key) => keyed }
 
 const SONGS: usize = 2000;
 const SKIN: usize = 24 << 20;
@@ -67,49 +41,96 @@ struct App {
     going_on: u32,
 }
 const HARMLESS: u32 = 5000;
-struct Slot(RefCell<Option<App>>);
-unsafe impl Sync for Slot {} // Qt's thread only
-static APP: Slot = Slot(RefCell::new(None));
-fn app(f: impl FnOnce(&mut App)) { if let Ok(mut a) = APP.0.try_borrow_mut() { if let Some(a) = a.as_mut() { f(a) } } }
 /// A skin is made on another thread and handed over whole: nothing of it stays behind, so its counted pointers are never shared
 struct Moved(Gui);
 unsafe impl Send for Moved {}
 
-fn text(p: *const u16) -> String { let mut n = 0; unsafe { while *p.add(n) != 0 { n += 1 } String::from_utf16_lossy(core::slice::from_raw_parts(p, n)) } }
 fn ends(name: &str, with: &[&str]) -> bool { let n = name.to_lowercase(); with.iter().any(|w| n.ends_with(w)) }
 fn is_song(n: &str) -> bool { ends(n, &[".mp3", ".flac", ".wav"]) }
 /// The song that comes with the app: the list of a first start, and always to be found beside the sticks
-fn demo() -> String { text(unsafe { tile_dir() }) + "qml\\demo.mp3" }
+fn demo() -> String { String::from_utf16_lossy(&page::folder()) + "qml\\demo.mp3" }
 const DEMO: &str = "Demo song";
 fn bare(path: &str) -> String { let n = path.rsplit('\\').next().unwrap_or(path); n.rsplit_once('.').map_or(n, |n| n.0).into() }
 
-#[no_mangle] pub extern "C" fn on_start() {
-    let base = text(unsafe { tile_base() });
-    unsafe { screen_load(); }
-    let now = unsafe { GetTickCount() };
-    let mut a = App {
-        gui: None, loading: false, base, tracks: Vec::new(), current: 0, id: 0, wanted: Playing::Stopped, resume: 0, failures: 0, folder: String::new(), files: Vec::new(), sticks: 0, listing: false, reading: false,
-        shuffle: false, repeat: 0, seed: now | 1, theme: 0, eq: tone::Setting { volume: 200, balance: 0, on: false, preamp: 0, bands: [0; 10] }, eq_sent: None,
-        touches: VecDeque::new(), keys: VecDeque::new(), at: now, beat: 0, new_since: 0, dirty: false, owed: 0, tile_at: (0, 0), telling: false, told: String::new(), covers: 0, sounded: 0, going_on: 0,
-    };
-    a.restore();
-    // before anything of it is played: a song that ends the app does not begin by itself again
-    if a.going_on > 0 { a.keep(); unit::flush() }
-    if !player::start() { log("no thread for the music") }
-    // a skin that ended the app twice while it was new is not opened again
-    let trying = a.data("trying-skin");
-    if disk::head(&trying, 9).map_or(0, |b| b.len()) >= 2 { log("the skin has ended the app twice: back to the own one"); disk::delete(&a.data("skin.wal")); disk::delete(&trying) }
-    a.wear(None);
-    *APP.0.borrow_mut() = Some(a);
+impl sensus::App for App {
+    fn start() -> App {
+        unsafe { screen_load(); }
+        let now = now();
+        let mut a = App {
+            gui: None, loading: false, base: String::from_utf16_lossy(&sensus::disk::own()), tracks: Vec::new(), current: 0, id: 0, wanted: Playing::Stopped, resume: 0, failures: 0, folder: String::new(), files: Vec::new(), sticks: 0, listing: false, reading: false,
+            shuffle: false, repeat: 0, seed: now | 1, theme: 0, eq: tone::Setting { volume: 200, balance: 0, on: false, preamp: 0, bands: [0; 10] }, eq_sent: None,
+            touches: VecDeque::new(), keys: VecDeque::new(), at: now, beat: 0, new_since: 0, dirty: false, owed: 0, tile_at: (0, 0), telling: false, told: String::new(), covers: 0, sounded: 0, going_on: 0,
+        };
+        a.restore();
+        // before anything of it is played: a song that ends the app does not begin by itself again
+        if a.going_on > 0 { a.keep(); unit::flush() }
+        if !player::start() { log("no thread for the music") }
+        // a skin that ended the app twice while it was new is not opened again
+        let trying = a.data("trying-skin");
+        if disk::head(&trying, 9).map_or(0, |b| b.len()) >= 2 { log("the skin has ended the app twice: back to the own one"); disk::delete(&a.data("skin.wal")); disk::delete(&trying) }
+        a.wear(None);
+        a
+    }
+    fn shown(&mut self, shown: bool) { if !shown { self.keep() } else if let Some(g) = &mut self.gui { g.changed = true } }
+    fn end(&mut self) {
+        self.keep();
+        disk::delete(&self.data("trying-skin"));
+        // now, for the unit may not wait until the music is silent
+        unit::flush();
+        player::order(Order::Quit);
+        log(if sensus::wait(|| player::GONE.load(Acquire)) { "closed" } else { "closed, but the music did not end in time" });
+    }
+    fn beat(&mut self) {
+        let now = now();
+        let passed = now.wrapping_sub(take(&mut self.at));
+        self.at = now;
+        self.beat = self.beat.wrapping_add(1);
+        for k in take(&mut self.keys) {
+            // the buttons beside the knob and on the wheel, by Qt's numbers
+            match k { 0x0100_0080 => self.wish(if self.wanted == Playing::Playing && !self.taken() { Wish::Pause } else { Wish::Play }), 0x0100_0085 => self.wish(Wish::Pause), 0x0100_0086 => self.wish(if self.wanted == Playing::Playing && !self.taken() { Wish::Pause } else { Wish::Play }), 0x0100_0083 => self.wish(Wish::Next), 0x0100_0082 => self.wish(Wish::Previous), 0x0100_0081 => self.wish(Wish::Stop), _ => {} }
+        }
+        self.follow_player(passed);
+        let shown = page::shown();
+        let p = page::place();
+        if let Some(g) = &mut self.gui {
+            if shown && p.w > 0 && p.h > 0 {
+                g.resize(p.w, p.h, p.state != 4);
+                let moved = self.tile_at != (p.x, p.y);
+                for (what, x, y) in take(&mut self.touches) { let (x, y) = (x - p.x, y - p.y); match what { 0 => g.press(x, y), 1 => g.drag(x, y), 2 => { g.drag(x, y); g.release() } _ => g.cancel() } }
+                g.pass(passed);
+                if self.owed == 0 || now.wrapping_sub(self.owed) > 500 { g.draw() }
+                // a picture that Qt has not come for yet waits with the next one
+                if (g.views.iter().any(|v| v.fresh) || moved) && (self.owed == 0 || now.wrapping_sub(self.owed) > 500) {
+                    self.owed = now | 1;
+                    self.tile_at = (p.x, p.y);
+                    page::redraw();
+                    // ten seconds on the screen without an end: the skin is good
+                    if self.new_since > 0 { self.new_since += 1; if self.new_since == 100 { self.new_since = 0; disk::delete(&format!("{}trying-skin", self.base)) } }
+                }
+            } else { self.touches.clear() }
+        }
+        let wishes: Vec<Wish> = self.gui.as_mut().map_or(Vec::new(), |g| g.wishes.drain(..).collect());
+        for w in wishes { self.wish(w) }
+        if self.wanted != Playing::Stopped { self.tell() }
+        if self.eq_sent != Some(self.eq) { self.eq_sent = Some(self.eq); player::order(Order::Tone(self.eq)) }
+        if self.beat % 50 == 0 {
+            let n = disk::sticks().len();
+            if n != self.sticks { self.sticks = n; if self.folder.is_empty() || n == 0 { self.look(String::new()) } }
+            self.read_tags();
+            if self.going_on > 0 {
+                self.going_on -= 1;
+                // a stick may need some seconds after the start of the car
+                if self.tracks.get(self.current).is_some_and(|t| disk::File::open(&t.path).is_some()) { log("goes on where it was closed"); self.play(self.current, self.resume, false) }
+            }
+            if self.dirty { self.keep() }
+        }
+    }
 }
-#[no_mangle] pub extern "C" fn app_touch(what: i32, x: i32, y: i32) { app(|a| if a.touches.len() < 200 { a.touches.push_back((what, x, y)) }) }
-#[no_mangle] pub extern "C" fn app_key(key: i32) { app(|a| a.keys.push_back(key)) }
-#[no_mangle] pub extern "C" fn on_shown(shown: i32) { app(|a| if shown == 0 { a.keep(); unit::flush() } else if let Some(g) = &mut a.gui { g.changed = true }) }
-#[no_mangle] pub extern "C" fn on_frame() { app(|a| a.owed = 0) }
+#[no_mangle] pub extern "C" fn on_frame() { App::try_with(|a| a.owed = 0); }
 /// Qt draws: the new pictures, for this moment only. The next tap may put other windows in their place and free them
 #[no_mangle] pub extern "C" fn skin_views() {
-    app(|a| {
-        let p = unsafe { &*tile_place() };
+    App::try_with(|a| {
+        let p = page::place();
         let Some(g) = &mut a.gui else { return };
         if !g.views.iter().any(|v| v.fresh) {
             // the unit may have moved the tile. Windows that are not drawn yet have to wait
@@ -122,19 +143,13 @@ fn bare(path: &str) -> String { let n = path.rsplit('\\').next().unwrap_or(path)
                 None => unsafe { screen_view(i as i32, core::ptr::null(), 0, 0, [0; 4].as_ptr(), [0; 4].as_ptr()) },
             }
         }
-    })
-}
-#[no_mangle] pub extern "C" fn on_beat() { unit::poll(); app(App::beat) }
-#[no_mangle] pub extern "C" fn on_end() {
-    app(|a| { a.keep(); disk::delete(&a.data("trying-skin")) });
-    unit::flush();
-    player::order(Order::Quit);
-    for _ in 0..100 { if player::GONE.load(Acquire) { return log("closed") } unsafe { Sleep(10) } }
-    log("closed, but the music did not end in time");
+    });
 }
 
 impl App {
-    fn data(&self, name: &str) -> String { format!("{}data\\{name}", self.base) }
+    fn touched(&mut self, what: i32, x: i32, y: i32) { if self.touches.len() < 200 { self.touches.push_back((what, x, y)) } }
+    fn keyed(&mut self, key: i32) { self.keys.push_back(key) }
+    fn data(&self, name: &str) -> String { format!("{}{name}", self.base) }
 
     /* ---- what is kept ---- */
 
@@ -175,7 +190,7 @@ impl App {
         if self.loading { return }
         self.loading = true;
         let (kept, trying, new) = (self.data("skin.wal"), self.data("trying-skin"), from.is_some());
-        let place = unsafe { &*tile_place() };
+        let place = page::place();
         let (w, h) = (if place.w > 0 { place.w } else { 748 }, if place.h > 0 { place.h } else { 856 });
         let work = move |_: &unit::Line| {
             let mut archives = Vec::new();
@@ -206,12 +221,12 @@ impl App {
             }
             Ok(Moved(Gui::new(s, w, h)))
         };
-        let since = unsafe { GetTickCount() };
-        let begun = unit::background(work, move |n| if let News::Done(r) = n { app(|a| {
+        let since = now();
+        let begun = unit::background(work, move |n| if let News::Done(r) = n { App::with(|a| {
             a.loading = false;
             match r {
                 Ok(Moved(g)) => {
-                    log(&format!("skin: {} objects, {} scripts, {} themes, {} windows, {} functions missing, {} ms", g.nodes.len(), g.programs.len(), g.skin.themes.len(), g.windows.len(), g.complaints.len(), unsafe { GetTickCount() }.wrapping_sub(since)));
+                    log(&format!("skin: {} objects, {} scripts, {} themes, {} windows, {} functions missing, {} ms", g.nodes.len(), g.programs.len(), g.skin.themes.len(), g.windows.len(), g.complaints.len(), now().wrapping_sub(since)));
                     a.dress(g, new)
                 }
                 Err(e) => { log("the skin is refused"); a.say(e) }
@@ -265,7 +280,7 @@ impl App {
         let some: Vec<String> = self.tracks.iter().filter(|t| !t.known).take(12).map(|t| t.path.clone()).collect();
         if some.is_empty() { return }
         self.reading = true;
-        let begun = unit::background(move |_| some.into_iter().map(|p| { let t = disk::File::open(&p).and_then(|mut f| tags::tag(&mut |at, to| f.read(at, to)).name()); (p, t) }).collect::<Vec<_>>(), |n| if let News::Done(r) = n { app(|a| {
+        let begun = unit::background(move |_| some.into_iter().map(|p| { let t = disk::File::open(&p).and_then(|mut f| tags::tag(&mut |at, to| f.read(at, to)).name()); (p, t) }).collect::<Vec<_>>(), |n| if let News::Done(r) = n { App::with(|a| {
             a.reading = false;
             for (p, title) in r { if let Some(t) = a.tracks.iter_mut().find(|t| t.path == p) { t.known = true; if let Some(n) = title { t.title = n } } }
             a.show_songs();
@@ -292,11 +307,10 @@ impl App {
                 if let Some(b) = tags::cover(&mut read, &t).and_then(|b| cover::small(&b)) { if disk::write(&file, &b) { picture = file } }
             }
             let title = if t.title.is_empty() { name } else { t.title };
-            let line = |s: String| { let mut b = s.into_bytes(); b.push(0); b };
-            player::Shown { lines: ["VolvAmp".into(), t.artist, t.album, title].map(line), picture: line(picture) }
-        }, |n| if let News::Done(s) = n { app(|a| {
+            player::Shown { lines: ["VolvAmp".into(), t.artist, t.album, title], picture }
+        }, |n| if let News::Done(s) = n { App::with(|a| {
             a.telling = false;
-            if s.picture.len() > 1 { a.covers += 1 }
+            if !s.picture.is_empty() { a.covers += 1 }
             // another song may have been chosen meanwhile: that one is next
             if a.tracks.get(a.current).is_some_and(|t| t.path == a.told) { player::order(Order::Show(s)) }
         }) });
@@ -319,11 +333,11 @@ impl App {
         self.listing = true;
         let f = folder.clone();
         let begun = unit::background(move |_| {
-            if f.is_empty() { let s = disk::sticks(); let many = s.len() > 1; return s.iter().enumerate().map(|(i, _)| disk::Item { name: if many { format!("USB stick {}", i + 1) } else { "USB stick".into() }, folder: true, size: 0 }).collect() }
-            let mut l = disk::list(&format!("{f}\\*"));
+            if f.is_empty() { let s = disk::sticks(); let many = s.len() > 1; return s.iter().enumerate().map(|(i, _)| disk::Item { name: if many { format!("USB stick {}", i + 1) } else { "USB stick".into() }, folder: true }).collect() }
+            let mut l = disk::list(&f);
             l.retain(|i| i.folder || is_song(&i.name) || ends(&i.name, &[".wal"]));
             l
-        }, move |n| if let News::Done(l) = n { app(|a| { a.listing = false; a.folder = folder.clone(); a.files = l; a.show_files() }) });
+        }, move |n| if let News::Done(l) = n { App::with(|a| { a.listing = false; a.folder = folder.clone(); a.files = l; a.show_files() }) });
         if begun.is_none() { self.listing = false }
     }
     fn open(&mut self, i: usize) {
@@ -351,13 +365,13 @@ impl App {
         let begun = unit::background(move |_| {
             let (mut all, mut open) = (Vec::new(), vec![(from, 0)]);
             while let Some((f, deep)) = open.pop() {
-                let l = disk::list(&format!("{f}\\*"));
+                let l = disk::list(&f);
                 for i in l.iter().filter(|i| !i.folder && is_song(&i.name)) { all.push(format!("{f}\\{}", i.name)) }
                 if deep < 6 { for i in l.iter().rev().filter(|i| i.folder) { open.push((format!("{f}\\{}", i.name), deep + 1)) } }
                 if all.len() >= SONGS { break }
             }
             all
-        }, |n| if let News::Done(l) = n { app(|a| {
+        }, |n| if let News::Done(l) = n { App::with(|a| {
             a.listing = false;
             log(&format!("{} songs found", l.len()));
             let first = a.add(l);
@@ -401,9 +415,9 @@ impl App {
     fn wish(&mut self, w: Wish) {
         if !matches!(w, Wish::Volume(_) | Wish::Balance(_) | Wish::Full | Wish::Equaliser) { self.going_on = 0; self.dirty = true }
         match w {
-            Wish::Play => match self.wanted { Playing::Playing if self.taken() => player::order(Order::Resume), Playing::Paused if self.id > 0 => { player::order(Order::Resume); self.wanted = Playing::Playing } _ if self.tracks.is_empty() => { if unsafe { &*tile_place() }.state != 4 { unsafe { tile_full_screen() } } if let Some(g) = &mut self.gui { g.act("EJECT", "", 0) } } _ => { self.failures = 0; self.play(self.current, self.resume, false) } },
+            Wish::Play => match self.wanted { Playing::Playing if self.taken() => player::order(Order::Resume), Playing::Paused if self.id > 0 => { player::order(Order::Resume); self.wanted = Playing::Playing } _ if self.tracks.is_empty() => { if page::place().state != 4 { page::full_screen() } if let Some(g) = &mut self.gui { g.act("EJECT", "", 0) } } _ => { self.failures = 0; self.play(self.current, self.resume, false) } },
             Wish::Pause => match self.wanted { Playing::Playing => { player::order(Order::Pause); self.wanted = Playing::Paused } Playing::Paused => self.wish(Wish::Play), _ => {} },
-            Wish::Full => unsafe { tile_full_screen() },
+            Wish::Full => page::full_screen(),
             Wish::Stop => self.stop(),
             Wish::Next => { self.failures = 0; if self.wanted == Playing::Stopped { self.choose(1) } else { self.step(1, false) } }
             Wish::Previous => { self.failures = 0; if self.wanted == Playing::Stopped { self.choose(-1) } else if player::AT.load(Relaxed) > 4000 { player::order(Order::Seek(0)) } else { self.step(-1, false) } }
@@ -455,51 +469,5 @@ impl App {
         let b = if show == Playing::Playing { player::bars() } else { [0; 22] };
         g.state.bars.copy_from_slice(&b[..20]);
         g.state.loud.copy_from_slice(&b[20..]);
-    }
-
-    fn beat(&mut self) {
-        let now = unsafe { GetTickCount() };
-        let passed = now.wrapping_sub(take(&mut self.at));
-        self.at = now;
-        self.beat = self.beat.wrapping_add(1);
-        for k in take(&mut self.keys) {
-            // the buttons beside the knob and on the wheel, by Qt's numbers
-            match k { 0x0100_0080 => self.wish(if self.wanted == Playing::Playing && !self.taken() { Wish::Pause } else { Wish::Play }), 0x0100_0085 => self.wish(Wish::Pause), 0x0100_0086 => self.wish(if self.wanted == Playing::Playing && !self.taken() { Wish::Pause } else { Wish::Play }), 0x0100_0083 => self.wish(Wish::Next), 0x0100_0082 => self.wish(Wish::Previous), 0x0100_0081 => self.wish(Wish::Stop), _ => {} }
-        }
-        self.follow_player(passed);
-        let shown = unsafe { tile_shown() } != 0;
-        let p = unsafe { &*tile_place() };
-        if let Some(g) = &mut self.gui {
-            if shown && p.w > 0 && p.h > 0 {
-                g.resize(p.w, p.h, p.state != 4);
-                let moved = self.tile_at != (p.x, p.y);
-                for (what, x, y) in take(&mut self.touches) { let (x, y) = (x - p.x, y - p.y); match what { 0 => g.press(x, y), 1 => g.drag(x, y), 2 => { g.drag(x, y); g.release() } _ => g.cancel() } }
-                g.pass(passed);
-                if self.owed == 0 || now.wrapping_sub(self.owed) > 500 { g.draw() }
-                // a picture that Qt has not come for yet waits with the next one
-                if (g.views.iter().any(|v| v.fresh) || moved) && (self.owed == 0 || now.wrapping_sub(self.owed) > 500) {
-                    self.owed = now | 1;
-                    self.tile_at = (p.x, p.y);
-                    unsafe { tile_redraw() }
-                    // ten seconds on the screen without an end: the skin is good
-                    if self.new_since > 0 { self.new_since += 1; if self.new_since == 100 { self.new_since = 0; disk::delete(&format!("{}data\\trying-skin", self.base)) } }
-                }
-            } else { self.touches.clear() }
-        }
-        let wishes: Vec<Wish> = self.gui.as_mut().map_or(Vec::new(), |g| g.wishes.drain(..).collect());
-        for w in wishes { self.wish(w) }
-        if self.wanted != Playing::Stopped { self.tell() }
-        if self.eq_sent != Some(self.eq) { self.eq_sent = Some(self.eq); player::order(Order::Tone(self.eq)) }
-        if self.beat % 50 == 0 {
-            let n = disk::sticks().len();
-            if n != self.sticks { self.sticks = n; if self.folder.is_empty() || n == 0 { self.look(String::new()) } }
-            self.read_tags();
-            if self.going_on > 0 {
-                self.going_on -= 1;
-                // a stick may need some seconds after the start of the car
-                if self.tracks.get(self.current).is_some_and(|t| disk::File::open(&t.path).is_some()) { log("goes on where it was closed"); self.play(self.current, self.resume, false) }
-            }
-            if self.dirty { self.keep() }
-        }
     }
 }

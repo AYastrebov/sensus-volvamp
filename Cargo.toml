@@ -8,6 +8,7 @@ publish = false
 name = "volvamp"
 crate-type = ["staticlib"]
 [dependencies]
+sensus = { path = "kit/rust", features = ["pool"] }
 miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
 ab_glyph = { version = "0.2", default-features = false, features = ["libm"] }
 libm = "0.2"

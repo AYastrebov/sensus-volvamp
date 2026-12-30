@@ -55,7 +55,7 @@ fn fuzz(base: &str, skin: &str, many: u64) {
             let Ok(w) = wal::Wal::open(b.clone()) else { return };
             opened.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let mut s = skin::Skin::load(vec![w, wal::Wal::open(base.clone()).unwrap()]);
-            s.fonts.insert("default".into(), skin::Letters::Outline(ab_glyph::FontVec::try_from_vec(font.clone()).unwrap()));
+            s.fonts.insert("default".into(), skin::Letters::Outline(ab_glyph::FontArc::try_from_vec(font.clone()).unwrap()));
             let mut g = Gui::new(s, 748, 856);
             g.titled("A song"); g.played(Playing::Playing);
             for i in 0..12 { g.pass(20); g.draw(); let (x, y) = (i * 211 % 748, i * 97 % 856); g.press(x, y); g.drag(x + 40, y); g.release() }
@@ -111,7 +111,9 @@ fn main() {
     archives.push(read(&a[1]).unwrap());
     let t = std::time::Instant::now();
     let mut s = skin::Skin::load(archives);
-    s.fonts.insert("default".into(), skin::Letters::Outline(ab_glyph::FontVec::try_from_vec(std::fs::read(FONT).unwrap()).unwrap()));
+    s.fonts.insert("default".into(), skin::Letters::Outline(ab_glyph::FontArc::try_from_vec(std::fs::read(FONT).unwrap()).unwrap()));
+    // the unit's own font, for somebody who has a copy of it
+    if let Ok(f) = std::env::var("VA_SANS") { s.fonts.insert(skin::OWN.into(), skin::Letters::Outline(ab_glyph::FontArc::try_from_vec(std::fs::read(f).unwrap()).unwrap())); }
     let mut g = Gui::new(s, W, H);
     println!("loaded {:?} in {:?}: {} objects, {} scripts, {} themes, windows {:?}", g.skin.name, t.elapsed(), g.nodes.len(), g.programs.len(), g.skin.themes.len(), g.windows.iter().map(|w| &w.id[..]).collect::<Vec<_>>());
     g.state.songs = (1..=30).map(|i| Song { title: format!("Example Artist - Song number {i}"), ms: 180_000 + i * 7_000 }).collect();

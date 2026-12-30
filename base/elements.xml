@@ -1,59 +1,8 @@
 <!-- SPDX-License-Identifier: MIT. The pictures are drawn by tools/make-base.py -->
 <elements>
-  <bitmap id="va.big.prev" file="p/big.prev.png" density="2"/>
-  <bitmap id="va.big.prev.down" file="p/big.prev.down.png" density="2"/>
-  <bitmap id="va.big.play" file="p/big.play.png" density="2"/>
-  <bitmap id="va.big.play.down" file="p/big.play.down.png" density="2"/>
-  <bitmap id="va.big.pause" file="p/big.pause.png" density="2"/>
-  <bitmap id="va.big.pause.down" file="p/big.pause.down.png" density="2"/>
-  <bitmap id="va.big.next" file="p/big.next.png" density="2"/>
-  <bitmap id="va.big.next.down" file="p/big.next.down.png" density="2"/>
-  <bitmap id="va.big.full" file="p/big.full.png" density="2"/>
-  <bitmap id="va.big.full.down" file="p/big.full.down.png" density="2"/>
-  <bitmap id="va.tile" file="p/tile.png" density="2"/>
-  <bitmap id="va.tile.display" file="p/tile.display.png" density="2"/>
-  <bitmap id="va.tile.tall" file="p/tile.tall.png" density="2"/>
-  <bitmap id="va.tile.display.tall" file="p/tile.display.tall.png" density="2"/>
-  <bitmap id="va.prev" file="p/prev.png" density="2"/>
-  <bitmap id="va.prev.down" file="p/prev.down.png" density="2"/>
-  <bitmap id="va.play" file="p/play.png" density="2"/>
-  <bitmap id="va.play.down" file="p/play.down.png" density="2"/>
-  <bitmap id="va.pause" file="p/pause.png" density="2"/>
-  <bitmap id="va.pause.down" file="p/pause.down.png" density="2"/>
-  <bitmap id="va.stop" file="p/stop.png" density="2"/>
-  <bitmap id="va.stop.down" file="p/stop.down.png" density="2"/>
-  <bitmap id="va.next" file="p/next.png" density="2"/>
-  <bitmap id="va.next.down" file="p/next.down.png" density="2"/>
-  <bitmap id="va.eject" file="p/eject.png" density="2"/>
-  <bitmap id="va.eject.down" file="p/eject.down.png" density="2"/>
-  <bitmap id="va.shuffle" file="p/shuffle.png" density="2"/>
-  <bitmap id="va.shuffle.down" file="p/shuffle.down.png" density="2"/>
-  <bitmap id="va.repeat" file="p/repeat.png" density="2"/>
-  <bitmap id="va.repeat.down" file="p/repeat.down.png" density="2"/>
-  <bitmap id="va.eq" file="p/eq.png" density="2"/>
-  <bitmap id="va.eq.down" file="p/eq.down.png" density="2"/>
-  <bitmap id="va.list" file="p/list.png" density="2"/>
-  <bitmap id="va.list.down" file="p/list.down.png" density="2"/>
-  <bitmap id="va.theme" file="p/theme.png" density="2"/>
-  <bitmap id="va.theme.down" file="p/theme.down.png" density="2"/>
-  <bitmap id="va.shuffle.on" file="p/shuffle.on.png" density="2" gammagroup="Accent"/>
-  <bitmap id="va.repeat.on" file="p/repeat.on.png" density="2" gammagroup="Accent"/>
-  <bitmap id="va.eq.on" file="p/eq.on.png" density="2" gammagroup="Accent"/>
-  <bitmap id="va.list.on" file="p/list.on.png" density="2" gammagroup="Accent"/>
-  <bitmap id="va.theme.on" file="p/theme.on.png" density="2" gammagroup="Accent"/>
-  <bitmap id="va.back" file="p/back.png" density="2"/>
-  <bitmap id="va.display" file="p/display.png" density="2"/>
-  <bitmap id="va.groove" file="p/groove.png" density="2"/>
-  <bitmap id="va.groove.up" file="p/groove.up.png" density="2"/>
-  <bitmap id="va.knob" file="p/knob.png" density="2" gammagroup="Accent"/>
-  <bitmap id="va.knob.eq" file="p/knob.eq.png" density="2" gammagroup="Accent"/>
-  <bitmap id="va.status.play" file="p/status.play.png" density="2" gammagroup="Accent"/>
-  <bitmap id="va.status.pause" file="p/status.pause.png" density="2" gammagroup="Accent"/>
-  <bitmap id="va.status.stop" file="p/status.stop.png" density="2"/>
+<!--PICTURES-->
   <bitmap id="studio.basetexture" file="p/texture.png" density="2"/>
   <bitmap id="wasabi.frame.basetexture" file="p/texture.png" density="2"/>
-  <bitmap id="va.title" file="p/title.png" density="2"/>
-  <bitmap id="va.edge" file="p/edge.png" density="2"/>
   <bitmap id="wasabi.button.sysmenu" file="p/w.sysmenu.png" density="2"/>
   <bitmap id="wasabi.button.sysmenu.pressed" file="p/w.sysmenu.png" density="2"/>
   <bitmap id="wasabi.button.sysmenu.inactive" file="p/w.sysmenu.png" density="2"/>
@@ -73,8 +22,8 @@
   <bitmap id="wasabi.button.close.pressed" file="p/w.exit.png" density="2"/>
   <bitmap id="wasabi.button.close.inactive" file="p/w.exit.png" density="2"/>
   <color id="va.accent" value="255,255,255" gammagroup="Accent"/>
-  <color id="wasabi.list.background" value="20,21,24"/>
-  <color id="wasabi.list.text" value="200,200,205"/>
+  <color id="wasabi.list.background" value="8,8,8"/>
+  <color id="wasabi.list.text" value="225,225,225"/>
   <color id="wasabi.list.text.current" value="255,255,255"/>
   <color id="wasabi.list.text.selected.background" value="150,150,150" gammagroup="Accent"/>
 </elements>

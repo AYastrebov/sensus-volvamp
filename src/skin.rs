@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
 //! What a skin declares: pictures, fonts, colours, colour themes, group definitions and windows. Pictures are read when they are first drawn.
 use alloc::{collections::BTreeMap, rc::Rc, string::{String, ToString}, vec::Vec};
-use ab_glyph::{Font as _, FontVec, ScaleFont as _};
+use ab_glyph::{Font as _, FontArc, FontVec, ScaleFont as _};
 use crate::{png::{self, Image}, wal::{tidy, Wal}, xml::{self, Tag}};
 
 #[derive(Clone, Default)] pub struct Gamma { add: [i32; 3], boost: i32, gray: i32 }
 /// VolvAmp's own colour, in the parts that other skins borrow
-static ORANGE: Gamma = Gamma { add: [0, -2160, -4096], boost: 0, gray: 0 };
+static BLUE: Gamma = Gamma { add: [-2249, -1542, -1028], boost: 0, gray: 0 };
 impl Gamma {
     fn of(t: &Tag) -> Gamma {
         let mut add = [0; 3];
@@ -24,7 +24,9 @@ impl Gamma {
 }
 
 struct Picture { file: String, x: i32, y: i32, w: i32, h: i32, k: i32, gamma: String }
-pub enum Letters { Bitmap { picture: String, w: i32, h: i32, gap: i32 }, Outline(FontVec) }
+pub enum Letters { Bitmap { picture: String, w: i32, h: i32, gap: i32 }, Outline(FontArc) }
+/// The font of VolvAmp's own skin: the unit's, if it is there
+pub const OWN: &str = "va.sans";
 pub struct Glyph { pub x: i32, pub y: i32, pub w: i32, pub h: i32, pub next: f32, pub dots: Vec<u8> }
 
 /// The last definition of an id counts, but one of the skin always before one of the base
@@ -114,7 +116,7 @@ impl Skin {
                     };
                     self.fonts.insert(id, Letters::Bitmap { picture, w: n("charwidth").clamp(1, 200), h: n("charheight").clamp(1, 200), gap: n("hspacing").clamp(-50, 50) });
                 }
-                "truetypefont" => if let Some(f) = w.read(t.get("file").unwrap_or("")).and_then(|b| FontVec::try_from_vec(b).ok()) { self.fonts.insert(id, Letters::Outline(f)); },
+                "truetypefont" => if let Some(f) = w.read(t.get("file").unwrap_or("")).and_then(|b| FontVec::try_from_vec(b).ok()) { self.fonts.insert(id, Letters::Outline(f.into())); },
                 "gammaset" => { let g = t.kids.iter().map(|g| (g.get("id").unwrap_or("").to_lowercase(), Gamma::of(g))).collect(); self.themes.push((t.get("id").unwrap_or("").to_string(), g)) }
                 "groupdef" => { if let Some(x) = t.get("xuitag") { self.own_tags.insert(x.to_lowercase(), id.clone()); } self.groups.insert(id, Rc::new(t.clone())); self.take_inner(w, &t.kids) }
                 "container" => { self.windows.push(Rc::new(t.clone())); self.take_inner(w, &t.kids) }
@@ -129,7 +131,7 @@ impl Skin {
     }
 
     pub fn read(&self, name: &str) -> Option<Vec<u8>> { self.archives.iter().find_map(|a| a.read(name)) }
-    fn gamma(&self, group: &str) -> Option<&Gamma> { if group.is_empty() { return None } self.themes.get(self.theme).and_then(|t| t.1.get(group)).or(if group == "accent" { Some(&ORANGE) } else { None }) }
+    fn gamma(&self, group: &str) -> Option<&Gamma> { if group.is_empty() { return None } self.themes.get(self.theme).and_then(|t| t.1.get(group)).or(if group == "accent" { Some(&BLUE) } else { None }) }
     pub fn set_theme(&mut self, n: usize) { if n < self.themes.len() { self.theme = n; self.cut.clear() } }
 
     /// Multiplied by alpha, in the colours of the theme
@@ -169,6 +171,8 @@ impl Skin {
         color(s)
     }
 
+    /// VolvAmp's own look, not somebody's skin
+    pub fn own(&self) -> bool { self.archives.len() == 1 }
     pub fn font_named(&self, id: &str) -> String {
         let id = id.to_lowercase();
         if self.fonts.contains_key(&id) { id } else { "default".into() }
@@ -177,11 +181,21 @@ impl Skin {
     pub fn glyph(&mut self, font: &str, size: i32, c: char) -> Option<Rc<Glyph>> {
         let key = (font.to_string(), size, c);
         if let Some(g) = self.glyphs.get(&key) { return Some(g.clone()) }
-        let Letters::Outline(f) = self.fonts.get(font)? else { return None };
-        let s = f.as_scaled(size.clamp(4, 800) as f32);
-        let id = f.glyph_id(c);
+        let Letters::Outline(f) = self.fonts.get(font).or_else(|| if font == OWN { self.fonts.get("default") } else { None })? else { return None };
+        let mut f = f;
+        let mut id = f.glyph_id(c);
+        // the unit's font counts its height in another way: its letters shall be as large as those of the program's own
+        let mut high = size.clamp(4, 800) as f32;
+        let mut base = None;
+        if font == OWN {
+            if id.0 == 0 { if let Some(Letters::Outline(d)) = self.fonts.get("default") { (f, id) = (d, d.glyph_id(c)) } }
+            let em = f.units_per_em().unwrap_or(1000.0);
+            base = Some(high * 0.81);
+            high *= f.height_unscaled() / em / 1.117;
+        }
+        let s = f.as_scaled(high);
         let mut g = Glyph { x: 0, y: 0, w: 0, h: 0, next: s.h_advance(id), dots: Vec::new() };
-        if let Some(o) = f.outline_glyph(id.with_scale_and_position(size.clamp(4, 800) as f32, ab_glyph::point(0.0, s.ascent()))) {
+        if let Some(o) = f.outline_glyph(id.with_scale_and_position(high, ab_glyph::point(0.0, base.unwrap_or(s.ascent())))) {
             let b = o.px_bounds();
             (g.x, g.y, g.w, g.h) = (b.min.x as i32, b.min.y as i32, (b.width() as i32).min(1000), (b.height() as i32).min(1000));
             g.dots = alloc::vec![0; (g.w * g.h) as usize];

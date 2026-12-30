@@ -17,6 +17,8 @@ int sound_whose(void);                                    /* 1 ours, 0 another's
 
 /* A call that ends the app must not end it at every start: data\\<name> is there while the first one is under way, with this version in it */
 int may_ask(const wchar_t *name);
+const unsigned char *font_open(unsigned *size);           /* the unit's font, or 0 */
+void font_good(void);                                     /* it was used, and the app still runs */
 void asked_well(const wchar_t *name);
 
 /* dim.c. UTF-8; picture: the path of a BMP, or "". 1 taken, 0 refused, -1 not on this unit */

@@ -6,8 +6,8 @@
   <include file="frame.xml"/>
   <include file="player.xml"/>
   <include file="lower.xml"/>
+  <gammaset id="Blue"><gammagroup id="Accent" value="-2249,-1542,-1028"/></gammaset>
   <gammaset id="Orange"><gammagroup id="Accent" value="0,-2160,-4096"/></gammaset>
-  <gammaset id="Blue"><gammagroup id="Accent" value="-2900,-1200,0"/></gammaset>
-  <gammaset id="Green"><gammagroup id="Accent" value="-2700,-500,-2500"/></gammaset>
+  <gammaset id="Green"><gammagroup id="Accent" value="-2700,-1100,-2500"/></gammaset>
   <gammaset id="White"><gammagroup id="Accent" value="0,0,0"/></gammaset>
 </WinampAbstractionLayer>

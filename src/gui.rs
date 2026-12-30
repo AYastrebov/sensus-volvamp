@@ -397,6 +397,7 @@ impl Gui {
     /// A button that opens a window looks pressed while that is open
     fn stands_for_open(&self, n: u32) -> bool {
         let o = &self.nodes[n as usize];
+        match o.or("action") { "SONGS" => return !self.browsing && self.below == "pledit", "FILES" => return self.browsing && self.below == "pledit", _ => {} }
         o.or("action").eq_ignore_ascii_case("toggle") && self.window_of(o.or("param")).is_some_and(|w| self.windows[w].open)
     }
 
@@ -430,6 +431,7 @@ impl Gui {
             Kind::Vis => self.paint_vis(n, to, clip, r, alpha),
             Kind::Rect => { let c = self.skin.color(o.or("color")).unwrap_or(0xFF00_0000); if o.get("filled").is_none_or(yes) { paint::fill(to, clip, &r, skin::faded(c, alpha as u32)) } else { for e in [Rect { h: 1, ..r }, Rect { w: 1, ..r }, Rect { y: r.y + r.h - 1, h: 1, ..r }, Rect { x: r.x + r.w - 1, w: 1, ..r }] { paint::fill(to, clip, &e, skin::faded(c, alpha as u32)) } } }
             Kind::Grid => self.paint_grid(n, to, clip, r, alpha),
+            Kind::Songs | Kind::Themes if self.skin.own() => self.paint_own_list(to, clip, r, n, kind),
             Kind::Songs => self.paint_songs(to, clip, r, n),
             Kind::Themes => self.paint_themes(to, clip, r, n),
             Kind::Curve => { let c = self.skin.color(o.or("colormiddle")).or_else(|| self.skin.color(o.or("colortop"))).unwrap_or(0xFF80_FF80); for x in 0..r.w { let b = x * 9 * 16 / r.w.max(1); let (i, f) = ((b / 16) as usize, b % 16); let v = (self.state.bands[i] * (16 - f) + self.state.bands[(i + 1).min(9)] * f) / 16; paint::fill(to, clip, &Rect::new(r.x + x, r.y + (127 - v) * (r.h - 1).max(0) / 254, 1, 1), c) } }
@@ -477,10 +479,14 @@ impl Gui {
         let all = if up { r.h } else { r.w };
         for (b, p) in bar.iter().zip([part(0, a), part(a, all - a - z), part(all - z, z)]) { if let Some(b) = b { paint::whole(to, clip, b, &p, alpha) } }
         let pos = self.nodes[n as usize].pos.clamp(0.0, 1.0);
+        let idle = self.nodes[n as usize].or("action").eq_ignore_ascii_case("seek") && self.state.playing == Playing::Stopped;
+        // of ours only: the part up to the knob has a colour
+        let id = self.nodes[n as usize].or("barfill").to_string();
+        if let Some(f) = self.skin.picture(&id).filter(|_| !idle) { let n = (all as f64 * pos) as i32; paint::whole(to, clip, &f, &if up { part(all - n, n) } else { part(0, n) }, alpha) }
         if let Some(t) = self.thumb(n) {
             let at = if up { Rect::new(r.x + (r.w - t.w) / 2, r.y + ((r.h - t.h) as f64 * (1.0 - pos)) as i32, t.w, t.h) } else { Rect::new(r.x + ((r.w - t.w) as f64 * pos) as i32, r.y + (r.h - t.h) / 2, t.w, t.h) };
             // nothing to seek in, nothing to hold
-            if self.nodes[n as usize].or("action").eq_ignore_ascii_case("seek") && self.state.playing == Playing::Stopped { return }
+            if idle { return }
             paint::whole(to, clip, &t, &at, alpha);
         }
     }
@@ -504,6 +510,8 @@ impl Gui {
         if !o.other_text.is_empty() { return o.other_text.clone() }
         let ticker = &*o.tag == "songticker";
         let shown = match &o.or("display").to_lowercase()[..] {
+            // Winamp shows a colon while nothing plays; VolvAmp's own look shows nothing
+            "time" if s.playing == Playing::Stopped && self.skin.own() => String::new(), "songlength" if s.length == 0 && self.skin.own() => String::new(),
             "time" | "timeelapsed" => if s.playing == Playing::Stopped { "  :  ".into() } else { clock(s.at) }, "timeremaining" => format!("-{}", clock(s.length.saturating_sub(s.at))),
             "songlength" => clock(s.length), "songbitrate" => format!("{}", s.kbps), "songsamplerate" => format!("{}", s.khz), "songinfo" | "songinfo_localise" => s.info.clone(),
             "pe_info" => format!("{} / {}", s.songs.len(), clock(s.songs.iter().map(|s| s.ms).sum())),
@@ -587,6 +595,70 @@ impl Gui {
         let inner = Rect::new(r.x + 6, r.y, (r.w - w - 12).max(0), r.h);
         self.write(to, &clip.cut(&inner), "default", 15, 0, left, inner.x, r.y + (r.h - 15) / 2, c, 255);
         if w > 0 { self.write(to, &clip.cut(&r), "default", 15, 0, right, r.x + r.w - w, r.y + (r.h - 15) / 2, c, 255) }
+    }
+    /// The heights of a row and of what is above the rows. VolvAmp's own look has rows as high as the unit's
+    fn heights(&self, k: Kind) -> (i32, i32) { if self.skin.own() { (40, 34) } else { (LIST_ROW, if k == Kind::Songs { LIST_ROW } else { 0 }) } }
+    fn small_plate(&mut self, to: &mut Image, clip: &Rect, r: Rect, s: &str, down: bool) {
+        if let Some(p) = self.skin.picture(if down { "va.small.down" } else { "va.small" }) { paint::whole(to, clip, &p, &r, 255) }
+        let w = self.text_width(skin::OWN, 13, 0, s);
+        self.write(to, clip, skin::OWN, 13, 0, s, r.x + (r.w - w) / 2, r.y + (r.h - 13) / 2, 0xFFF0_F0F0, 255);
+    }
+    /// What the plates above the list say, from the right, and their places
+    fn plates(&self, k: Kind, r: Rect) -> Vec<(&'static str, Rect)> {
+        let all: &[&str] = if k == Kind::Themes { &[] } else if self.browsing { &["Add all", "Up"] } else if self.state.songs.is_empty() { &[] } else { &["Clear"] };
+        all.iter().enumerate().map(|(i, s)| (*s, Rect::new(r.x + r.w - 4 - 88 * (i as i32 + 1) + 2, r.y + 3, 86, 28))).collect()
+    }
+    /// A list as the unit draws its own: a heading, high rows with fine lines, a mark at the right, a narrow bar that shows the place
+    fn paint_own_list(&mut self, to: &mut Image, clip: &Rect, r: Rect, n: u32, k: Kind) {
+        const F: &str = skin::OWN;
+        let (high, head) = self.heights(k);
+        let clip = clip.cut(&r);
+        if let Some(p) = self.skin.picture("va.page") { paint::whole(to, &clip, &p, &Rect::new(r.x, r.y, p.w.max(r.w), p.h), 255) }
+        let accent = self.skin.color("va.accent").unwrap_or(0xFFFF_FFFF);
+        let title = if k == Kind::Themes { "Colours".into() } else if !self.browsing { "Songs".into() } else { self.state.folder.rsplit('\\').next().filter(|f| !f.is_empty() && self.state.folder.matches('\\').count() > 1).unwrap_or("Files").to_string() };
+        let plates = self.plates(k, r);
+        let room = plates.last().map_or(r.w, |p| p.1.x - r.x);
+        self.write(to, &clip.cut(&Rect::new(r.x, r.y, room - 6, head)), F, 17, 0, &title, r.x + 16, r.y + (head - 17) / 2, accent, 255);
+        let held = self.nodes[n as usize].down && !self.touch.moved;
+        let (tx, ty) = (self.touch.x, self.touch.y);
+        for (s, p) in plates { self.small_plate(to, &clip, p, s, held && p.has(tx, ty)) }
+        let list = Rect::new(r.x, r.y + head, r.w, r.h - head);
+        let clip = clip.cut(&list);
+        let rows = self.rows(k);
+        if rows == 0 {
+            let s = if self.state.note.is_empty() { "Nothing here: choose Files".to_string() } else { self.state.note.clone() };
+            self.write(to, &clip, F, 15, 0, &s, list.x + 16, list.y + (high - 15) / 2, 0xFF95_9595, 255);
+            return
+        }
+        let top = self.nodes[n as usize].scroll;
+        for i in (top / high) as usize..rows {
+            let row = Rect::new(list.x, list.y + i as i32 * high - top, list.w, high);
+            if row.y >= list.y + list.h { break }
+            let left;
+            let (mut mark, mut right, mut on) = ("", String::new(), false);
+            if k == Kind::Themes { left = self.skin.themes[i].0.clone(); on = i == self.skin.theme }
+            else if self.browsing {
+                let e = &self.state.entries[i];
+                left = e.name.clone();
+                mark = if e.folder { "va.l.files" } else if e.name.to_lowercase().ends_with(".wal") || e.name.contains("skin") { "va.l.skin" } else { "va.l.songs" };
+            } else { let s = &self.state.songs[i]; left = s.title.clone(); on = i == self.state.current; if s.ms > 0 { right = clock(s.ms) } }
+            let look = if held && row.cut(&list).has(tx, ty) { "va.row.down" } else if on { "va.row.on" } else { "va.row" };
+            if let Some(p) = self.skin.picture(look) { paint::whole(to, &clip, &p, &row, 255) }
+            let mut from = row.x + 16;
+            if let Some(p) = self.skin.picture(mark) { paint::whole(to, &clip, &p, &Rect::new(row.x + 10, row.y + (high - p.h) / 2, p.w, p.h), 255); from = row.x + 46 }
+            let mut end = row.x + row.w - 12;
+            let last = if on { "va.l.speaker" } else if mark == "va.l.files" { "va.l.open" } else { "" };
+            if let Some(p) = self.skin.picture(if k == Kind::Themes { "" } else { last }) { end -= p.w; paint::whole(to, &clip, &p, &Rect::new(end, row.y + (high - p.h) / 2, p.w, p.h), 255); end -= 4 }
+            if !right.is_empty() { let w = self.text_width(F, 14, 0, &right); end -= w; self.write(to, &clip, F, 14, 0, &right, end, row.y + (high - 14) / 2, 0xFF95_9595, 255); end -= 6 }
+            self.write(to, &clip.cut(&Rect::new(from, row.y, (end - from).max(0), high)), F, 16, 0, &left, from, row.y + (high - 16) / 2, 0xFFF0_F0F0, 255);
+        }
+        let all = rows as i32 * high;
+        if all > list.h {
+            let bar = Rect::new(list.x + list.w - 3, list.y, 2, list.h);
+            let part = (list.h * list.h / all).max(16);
+            paint::fill(to, &clip, &bar, 0xFF1D_1D1D);
+            paint::fill(to, &clip, &Rect { y: bar.y + (list.h - part) * top.clamp(0, all - list.h) / (all - list.h), h: part, ..bar }, 0xFF95_9595);
+        }
     }
     const BAR: [[&'static str; 3]; 2] = [["Songs", "Files", "Clear"], ["Songs", "Up", "Add all"]];
     fn paint_songs(&mut self, to: &mut Image, clip: &Rect, r: Rect, n: u32) {
@@ -730,8 +802,8 @@ impl Gui {
             Kind::Slider => self.drag_slider(n, lx, ly),
             k @ (Kind::Songs | Kind::Themes) => if self.touch.moved {
                 let start = self.local(self.touch.view, x, self.touch.start.1).1;
-                let head = if k == Kind::Songs { LIST_ROW } else { 0 };
-                let most = (self.rows(k) as i32 * LIST_ROW - self.rect(n).h + head).max(0);
+                let (high, head) = self.heights(k);
+                let most = (self.rows(k) as i32 * high - self.rect(n).h + head).max(0);
                 self.nodes[n as usize].scroll = (self.touch.top + start - ly).clamp(0, most);
             },
             Kind::Button | Kind::Toggle => { let r = self.rect(n); self.nodes[n as usize].down = Rect::new(r.x - 12, r.y - 12, r.w + 24, r.h + 24).has(lx, ly) }
@@ -765,7 +837,16 @@ impl Gui {
     fn pick(&mut self, n: u32, k: Kind, x: i32, y: i32) {
         let r = self.rect(n);
         let mut y = y - r.y;
-        if k == Kind::Songs {
+        let (high, head) = self.heights(k);
+        if self.skin.own() {
+            if y < head {
+                let Some(what) = self.plates(k, r).iter().find(|p| x >= p.1.x && x < p.1.x + p.1.w).map(|p| p.0) else { return };
+                self.nodes[n as usize].scroll = 0;
+                self.wishes.push_back(match what { "Clear" => Wish::Clear, "Up" => Wish::Up, _ => Wish::AddAll });
+                return
+            }
+            y -= head;
+        } else if k == Kind::Songs {
             if y < LIST_ROW {
                 self.nodes[n as usize].scroll = 0;
                 match ((x - r.x) * 3 / r.w.max(1), self.browsing) { (0, _) => self.browsing = false, (1, false) => { self.browsing = true; self.wishes.push_back(Wish::Eject) } (1, true) => self.wishes.push_back(Wish::Up), (_, false) => self.wishes.push_back(Wish::Clear), _ => self.wishes.push_back(Wish::AddAll) }
@@ -773,7 +854,7 @@ impl Gui {
             }
             y -= LIST_ROW;
         }
-        let i = ((y + self.nodes[n as usize].scroll) / LIST_ROW) as usize;
+        let i = ((y + self.nodes[n as usize].scroll) / high) as usize;
         if y < 0 || i >= self.rows(k) { return }
         if k == Kind::Themes { self.skin.set_theme(i); self.wishes.push_back(Wish::Theme(i)); return }
         self.wishes.push_back(if self.browsing { Wish::Open(i) } else { Wish::Song(i) });
@@ -795,7 +876,8 @@ impl Gui {
     pub fn act(&mut self, action: &str, param: &str, n: u32) {
         let w = match action {
             "PREV" => Wish::Previous, "PLAY" => Wish::Play, "PAUSE" => Wish::Pause, "STOP" => Wish::Stop, "PLAYPAUSE" => if self.state.playing == Playing::Playing { Wish::Pause } else { Wish::Play }, "FULLSCREEN" => Wish::Full, "NEXT" => Wish::Next,
-            "EJECT" => { self.browsing = true; if self.below != "pledit" || self.views.len() < 2 { self.show("pledit") } Wish::Eject }
+            "SONGS" => { self.browsing = false; if self.below != "pledit" { self.show("pledit") } self.changed = true; return }
+            "EJECT" | "FILES" => { self.browsing = true; if self.below != "pledit" || self.views.len() < 2 { self.show("pledit") } Wish::Eject }
             "TOGGLE" => { let (now, main) = (self.window_of(&self.below.clone()), self.window_of("main")); match self.window_of(param) { Some(w) if Some(w) == main => {} Some(w) if Some(w) == now => self.show("pledit"), Some(w) => { let id = self.windows[w].id.clone(); self.show(&id) } None => self.complain(format!("no window {param}")) } return }
             "SWITCH" => { if let Some((w, _)) = self.window_with(n) { self.switch(w, param) } return }
             // the unit has one screen: nothing is closed or made small

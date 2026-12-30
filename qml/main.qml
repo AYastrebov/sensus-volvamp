@@ -31,18 +31,22 @@ Item {
         x: root.placeX; y: root.placeY - root.banner
         width: root.placeWidth; height: root.banner
         visible: root.banner > 0
-        color: "#181818"
-        Image { id: logo; x: 28; anchors.bottom: parent.bottom; anchors.bottomMargin: 14; source: "logo.png" }
+        color: "#000000"
+        // as the unit's own tiles: fine lines under a light edge
+        gradient: Gradient { GradientStop { position: 0; color: "#1b1b1b" } GradientStop { position: 0.6; color: "#0a0a0a" } }
+        Image { anchors.fill: parent; source: "lines.png"; fillMode: Image.Tile }
+        Rectangle { width: parent.width; height: 1; color: "#3d3d3d" }
+        Image { id: logo; x: 32; anchors.verticalCenter: parent.verticalCenter; source: "logo.png" }
         Text {
-            anchors.left: logo.right; anchors.leftMargin: 20; anchors.verticalCenter: logo.verticalCenter
-            text: "VolvAmp"; color: "#ffffff"; font.pixelSize: 44
+            anchors.left: logo.right; anchors.leftMargin: 26; anchors.verticalCenter: logo.verticalCenter
+            text: "VolvAmp"; color: "#ffffff"; font.pixelSize: 36
         }
     }
 
     Rectangle {
         x: root.placeX; y: root.placeY
         width: root.placeWidth; height: root.placeHeight
-        color: root.placeY > 56 ? "#1b1d21" : "#000000"      // in the tile what its buttons leave free looks like them
+        color: "#000000"
         clip: true
 
         MouseArea {

@@ -13,7 +13,7 @@ use player::Order;
 use unit::News;
 
 #[repr(C)] pub struct Place { x: i32, y: i32, w: i32, h: i32, banner: i32, state: i32 }
-extern "C" {
+extern "C" { fn font_open(size: *mut u32) -> *const u8; fn font_good();
     #[link_name = "ihu_x_GetTickCount"] fn GetTickCount() -> u32;
     #[link_name = "ihu_x_Sleep"] fn Sleep(ms: u32);
     fn host_log(utf16: *const u16);
@@ -195,7 +195,15 @@ impl App {
             let Ok(own) = wal::Wal::open(include_bytes!("../build/base.wal").to_vec()) else { return Err("VolvAmp's own skin is damaged") };
             archives.push(own);
             let mut s = skin::Skin::load(archives);
-            if let Ok(f) = ab_glyph::FontVec::try_from_vec(include_bytes!("../fonts/LiberationSans-Regular.ttf").to_vec()) { s.fonts.insert("default".into(), skin::Letters::Outline(f)); }
+            if let Ok(f) = ab_glyph::FontArc::try_from_slice(include_bytes!("../fonts/LiberationSans-Regular.ttf")) { s.fonts.insert("default".into(), skin::Letters::Outline(f)); }
+            let mut n = 0;
+            let at = unsafe { font_open(&mut n) };
+            if !at.is_null() {
+                // it stays there until the app ends
+                if let Ok(f) = ab_glyph::FontArc::try_from_slice(unsafe { core::slice::from_raw_parts(at, n as usize) }) { s.fonts.insert(skin::OWN.into(), skin::Letters::Outline(f)); }
+                for c in "VolvAmp 0123:".chars() { s.glyph(skin::OWN, 28, c); }
+                unsafe { font_good() }
+            }
             Ok(Moved(Gui::new(s, w, h)))
         };
         let since = unsafe { GetTickCount() };

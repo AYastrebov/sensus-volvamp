@@ -29,10 +29,13 @@ HERE = Path(__file__).resolve().parent
 for m in (ihu_app, ihu_logs, ihu_loop, ihu_trouble): m.SIM = HERE / 'sim.py'      # it says why
 OUT = Path(sys.argv[2])
 SKIN, BASE = OUT / 'test.wal', HERE.parent / 'build/base.wal'
-# where things are on the full screen with the app's own skin: the player is 748 x 480 from 10,56 on, the list is below it, all twice as large as in base/
-FILES, UP, ADD_ALL, SONGS = (384, 560), (384, 560), (630, 560), (130, 560)
-ROW = lambda n: (200, 608 + 48 * n)
-PREVIOUS, PLAY, PAUSE, STOP, NEXT, EJECT = ((84 + 120 * n, 388) for n in range(6))
+# where things are on the full screen with the app's own skin: the player is 748 x 388 from 10,56 on, the list is below it, all twice as large as in base/
+SONGS, FILES, SOUND, COLOURS = ((102 + 188 * n, 394) for n in range(4))
+UP, ADD_ALL = (488, 478), (664, 478)
+CLEAR = ADD_ALL
+ROW = lambda n: (200, 552 + 80 * n)
+SHUFFLE, PREVIOUS, PLAY, NEXT, REPEAT = ((84 + 150 * n, 296) for n in range(5))
+PAUSE = PLAY
 OPEN = [(3, *FILES), (4, *ROW(0))]                         # the list of the stick
 ALL = OPEN + [(5, *ADD_ALL)]
 
@@ -78,7 +81,7 @@ def engine():
     """the skin engine on this computer: a skin with a script; what is drawn in parts is what is drawn as a whole"""
     log = pc('build/base.wal', SKIN, OUT, 'text:label', 'play', 'wait:200', 'text:label', 'tap:probe', 'text:label', 'tap:play', 'wait:3000', 'same', 'theme:1', 'same', 'shot:engine')
     bad = lacks(log, 'text label: loaded', 'text label: plays', 'text label: clicked', '[Play]')
-    own = pc('build/base.wal', '-', OUT, 'play', 'wait:3000', 'same', 'tap:eq', 'wait:500', 'same', 'tap:eject', 'wait:500', 'same', 'at:384,560')
+    own = pc('build/base.wal', '-', OUT, 'play', 'wait:3000', 'same', 'tap:eq', 'wait:500', 'same', 'tap:eject', 'wait:500', 'same', 'at:384,496')
     bad += lacks(own, '[Eject]', '[Open(0)]')
     for t in (log, own): bad += [ln for ln in t.splitlines() if 'dots differ' in ln and ' 0 dots' not in ln or 'panicked' in ln or ' x ' in ln]
     return bad
@@ -196,12 +199,12 @@ def plays():
 
 
 def buttons():
-    """pause holds the song and goes on in it; next; stop gives the car its sound back; the button beside the knob"""
-    log, bad, _ = run('buttons', ALL + [(7, *PAUSE), (9, *PLAY), (10, *NEXT), (11, *STOP), (12, *PLAY)], '--signal 13,keyed,16777344 --exit-after 15')
+    """pause holds the song and goes on in it; next; the button beside the knob; an empty list gives the car its sound back"""
+    log, bad, _ = run('buttons', ALL + [(7, *PAUSE), (9, *PLAY), (10, *NEXT), (12.6, *CLEAR)], '--signal 11,keyed,16777344 --signal 12,keyed,16777344 --exit-after 15')
     s = seconds(log)
     if len(s) != 4: return bad + [f'the sound should begin and end four times, not {len(s)}']
     if not 1 < s[0] < 2.9: bad.append(f'{s[0]} s until the pause')
-    return bad + lacks(log, 'is given back', 'sound opens')
+    return bad + lacks(log, 'is given back')
 
 
 def tile():
@@ -252,7 +255,7 @@ def demo():
 
 def seek():
     """a touch on the place bar"""
-    log, bad, _ = run('seek', ALL + [(6, 620, 296)], '--exit-after 9')
+    log, bad, _ = run('seek', ALL + [(6, 620, 192)], '--exit-after 9')
     s = seconds(log)
     return bad + [f'the rest of the first song should be about a second: {s}'] * (len(s) < 2 or not 0.3 < s[1] < 2)
 
@@ -335,6 +338,20 @@ def skin():
     return bad + more + last + lacks(log, 'has ended the app twice', ' 0 scripts') + ['the skin is still there'] * (folder / 'skin.wal').exists()
 
 
+def font():
+    """the unit's own font is read where it lies; one that ended the app is left alone, and so is a file that is no font"""
+    def there(d, b): f = d.parents[3] / 'SD2/APL/RES'; f.mkdir(parents=True, exist_ok=True); (f / 'VolvoSansGlobalLight.ttf').write_bytes(b)
+    real = (HERE.parent / 'fonts/LiberationSans-Regular.ttf').read_bytes()
+    log, bad, folder = run('font', [], '--exit-after 3', before=lambda d: there(d, real))
+    bad += lacks(log, "the unit's own", '[screen] first picture') + ['its mark is still there'] * (folder / 'asking-font').exists()
+    version = re.search(r'VolvAmp (\S+) in', log)[1]
+    (folder / 'asking-font').write_bytes(version.encode('utf-16-le'))
+    log, more, _ = run('font', [], '--exit-after 3')
+    bad += more + lacks(log, 'it does not ask any more', "the program's", '[screen] first picture')
+    log, more, _ = run('font-2', [], '--exit-after 3', before=lambda d: there(d, bytes(5000)))
+    return bad + more + lacks(log, '[screen] first picture')
+
+
 def bad_skin():
     """a kept skin that is no archive"""
     log, bad, folder = run('bad_skin', [], '--exit-after 2', before=lambda d: (d / 'skin.wal').write_bytes(b'PK\x03\x04' + bytes(500)))
@@ -343,7 +360,7 @@ def bad_skin():
 
 def kept():
     """the list, the song and the volume come back after the app was ended without a word"""
-    log, bad, folder = run('kept', ALL + [(6, *NEXT), (8, 60, 488)], '--exit-after 11')
+    log, bad, folder = run('kept', ALL + [(6, *NEXT), (7, *SOUND), (8, 120, 544)], '--exit-after 11')
     log, more, _ = run('kept', [], '--exit-after 2', False)
     s = {ln[0]: ln[1] for ln in state(folder) if len(ln) > 1}
     if int(s.get('volume', 255)) > 100: bad.append(f'the volume is {s.get("volume")}')
@@ -357,7 +374,7 @@ def page():
     p.hear('touched', 'keyed')
     im = p.shot('tile')
     p.outside(im, (4, 600), (300, 315), (300, 900))
-    p.expect('inside the tile', im.pixelColor(12, 800).name(), '#1b1d21')
+    p.expect('inside the tile', im.pixelColor(12, 800).name(), '#000000')
     p.tap('skin')
     x, y = 8 + 748 // 2, 499 + 397 // 2
     p.expect('a touch, in the places of the screen', [(t[0], t[1]) for t in p.told if t[0] == 'touched'], [('touched', 0), ('touched', 2)])
@@ -378,7 +395,7 @@ def build():
 build()
 # these take all the processor's cores: beside them the simulators would be too slow for the touches
 results = {f.__name__: f() for f in (engine, damaged, songs, covers, headers, huge) if not app.only or f.__name__ in app.only}
-results.update(app.together({f.__name__: f for f in (strange, moved, again, plays, buttons, tile, media, display, demo, seek, radio, chosen, goes_on, refused, hidden, skin, bad_skin, kept)}))
+results.update(app.together({f.__name__: f for f in (strange, moved, again, plays, buttons, tile, media, display, demo, seek, radio, chosen, goes_on, refused, hidden, skin, font, bad_skin, kept)}))
 results.update(app.usual())
 if not app.only or 'page' in app.only: results['page'] = page()     # last and here: Qt wants the first thread
 app.report(results)

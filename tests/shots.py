@@ -25,7 +25,7 @@ def song(root):
 
 
 tap = lambda t, x, y: f'--signal {t},touched,0,{x},{y} --signal {t + 0.1:.1f},touched,2,{x},{y} '
-log, bad, _ = app.unit('shots', '--media --state 0.3,4 ' + tap(3, 204, 388) + f'--shot 8,{out}/player.png ' + tap(9, 570, 488) + f'--shot 10.5,{out}/equaliser.png ' + tap(11, 735, 488)
+log, bad, _ = app.unit('shots', '--media --state 0.3,4 ' + tap(3, 384, 296) + f'--shot 8,{out}/player.png ' + tap(9, 478, 394) + f'--shot 10.5,{out}/equaliser.png ' + tap(11, 666, 394)
                        + f'--shot 12.5,{out}/colours.png --state 13,3 --shot 16,{out}/tile.png --exit-after 17', song)
 print(*bad, sep='\n')
 sys.exit(bool(bad))

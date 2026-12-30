@@ -6,6 +6,9 @@ Each version says what it was tried on: a car with its IHU version, or the simul
 
 Tried in the simulator and on the unit's own system in an emulator; **no car has run it yet**.
 
+- A new look, made after the unit's own screens: black with fine lines, line drawings for buttons, blue headings, rows as high as the radio's, and the unit's own lettering. Blue is the first colour now; orange, green and white are still there.
+- A new icon, white like the unit's own.
+- Songs, Files, Sound and Colours are four buttons with names. The volume is under Sound. There is no stop button any more: pause does.
 - It is a media app now: it takes the media tile of the home screen, where the radio is, and is in the driver display's media menu beside FM.
 - The driver display shows the artist, album and title of the song, and its cover if the file has one (JPEG or PNG).
 - Goes on where it was when you choose it again after the radio, also when the unit has closed it in between.

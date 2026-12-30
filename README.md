@@ -9,12 +9,13 @@ A music player that wears Winamp3 skins, for Volvo Sensus head units (IHU, Windo
 
 | Player | Equaliser | Colours | Open tile |
 |---|---|---|---|
-| ![The player with its list](images/volvamp-player.png) | ![Ten bands and a preamp](images/volvamp-equaliser.png) | ![Four colour themes](images/volvamp-colours.png) | ![Four large buttons](images/volvamp-tile.png) |
+| ![The player with its list, in the style of the unit's own screens](images/volvamp-player.png) | ![Ten bands and a preamp](images/volvamp-equaliser.png) | ![Four colour themes](images/volvamp-colours.png) | ![Four large buttons](images/volvamp-tile.png) |
 
-The pictures are from the simulator on a PC, with the app's own skin.
+The pictures are from the simulator on a PC, with the app's own skin. On a unit the letters are the unit's own.
 
 - Plays MP3, FLAC and WAV files from a USB stick, one after the other, also while another app is on the screen. Shuffle, repeat, a ten-band equaliser.
 - Opens Winamp3 and Winamp 5 "modern" skins (`.wal`) as they are: layout, colour themes and scripts. The skin's player is as wide as the screen, its playlist or equaliser is below.
+- Its own skin looks like the unit's own screens and uses the unit's own lettering.
 - On the home screen it takes the media tile, where the radio is. The open tile has four large buttons, whatever the skin is.
 - The driver display shows the artist, album, title and cover of the song, and VolvAmp is in its media menu.
 - When the radio or the phone takes the sound, the song waits and goes on by itself afterwards. If the unit closed the app for the radio, it goes on when you choose VolvAmp again.

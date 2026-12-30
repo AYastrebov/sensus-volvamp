@@ -46,6 +46,17 @@ def now_playing(self, this, *args):
     return 1
 
 
+sim.TileSim.CreateFileMappingW = lambda self, h, *_: self.handle(open(self.handles[h].name, 'rb'))
+
+
+def map_file(self, h, *_):
+    b = self.handles[h].read()
+    p = self.alloc(len(b))
+    self.wr(p, b)
+    return p
+
+
+sim.TileSim.MapViewOfFile = map_file
 # the tests' windows are on the desktop: a letter typed while one has the focus hid the app (H) or closed the full screen (T), and a test failed
 sim.TileSim.on_key = sim.TileSim.on_button = lambda self, *_: None
 sim.TileSim.q_GetInstance_QVICIFBuiltInDIM = lambda self, *_: 0x7007

@@ -64,6 +64,7 @@ def lacks(log, *want):
     return bad
 
 
+def own(log): return '\n'.join(ln for ln in log.splitlines() if not ln.startswith('sim: '))      # what a unit's log would have
 def seconds(log): return [float(s) for s in re.findall(r'sound is closed, ([\d.]+) s in all', log)]
 def state(folder):
     """what the app has kept: the newer of the two files"""
@@ -95,8 +96,8 @@ def songs():
     if (now := pc('songs', 'whole', *files)) != (was := (HERE / 'songs.txt').read_text()): bad += ['not as in tests/songs.txt:'] + sorted(set(now.splitlines()) ^ set(was.splitlines()))
     log = pc('songs', 'fuzz', 0, 200000, *files)
     if not re.search(r'200000 damaged songs, \d{6} opened, \d{5,} sounded, 0 bad', log): bad += log.splitlines()[-12:]
-    log = pc('tags', 200000, *files)
-    return bad + ([] if re.search(r'200000 damaged names, \d{5,} read, 0 bad', log) else log.splitlines()[-5:])
+    log = pc('tags', 200000, *files, *sorted((HERE / 'covers').iterdir()))
+    return bad + ([] if re.search(r'200000 damaged names, \d{5,} read, \d{4,} covers drawn, 0 bad', log) else log.splitlines()[-5:])
 
 
 def headers():
@@ -191,7 +192,7 @@ def plays():
     if [round(s) for s in seconds(log)] != [4, 2, 1]: bad.append(f'4, 2 and 1 s should sound, not {seconds(log)}')
     names = [ln[2] for ln in state(folder) if ln[0] == 'song']
     if names != ['Tester - Sine One', 'Tester - Zwölf', 'c', 'd']: bad.append(f'the songs are {names}')
-    return bad + ["a song's name is in the log"] * ('Sine' in log or 'Zw' in log)
+    return bad + ["a song's name is in the log"] * any(w in own(log) for w in ('Sine', 'Zw'))
 
 
 def buttons():
@@ -209,6 +210,33 @@ def tile():
     if len(seconds(log)) != 1 or 'asking for full screen' not in log: bad.append(f'one pause and then the full screen: {seconds(log)}')
     log, more, _ = run('tile-2', [(3, *ADD_ALL)], '--state 4,3 --signal 6,touched,0,300,810 --signal 6.1,touched,2,300,810 --exit-after 8')      # Clear, in that place
     return bad + more + lacks(log, 'asking for full screen')
+
+
+def covers():
+    """what a song's file says of itself, and its cover: a JPEG, a progressive one that is wider than high, a PNG smaller than the picture, none"""
+    want = ['Tester | Covers | Jörg | f00 0f0 00f fff 0f0', 'Tester |  | Wide | f00 0f0 00f fff 000', ' | Covers | Small | f00 0f0 00f fff 0f0', ' |  |  | no cover']
+    got = pc('tag', *sorted((HERE / 'covers').iterdir())).splitlines()
+    near = lambda a, b: len(a) == len(b) and all(x == y or {x, y} <= set('01') or {x, y} <= set('ef') for x, y in zip(a, b))
+    return [f'{g!r} instead of {w!r}' for g, w in zip(got, want) if not near(g, w)] + [f'{len(got)} lines'] * (len(got) != len(want))
+
+
+def display():
+    """the driver display: each song once with its cover, only while the app has the sound, and again when the radio gives it back"""
+    log, bad, _ = run('display', ALL, '--exit-after 18', songs=HERE / 'covers')
+    shows = re.findall(r'the driver display shows (.*)', log)
+    want = ['VolvAmp | Tester | Covers | Jörg 30054 BM', 'VolvAmp | Tester |  | Wide 30054 BM', 'VolvAmp |  | Covers | Small 30054 BM', 'VolvAmp |  |  | d']
+    if shows != want: bad.append(f'the driver display shows {shows}')
+    log, more, _ = run('display-2', ALL, '--car radio --exit-after 11', songs=HERE / 'covers')
+    shows = re.findall(r'the driver display shows (.*)', log)
+    if shows[:2] != want[:1] * 2: more.append(f'after the radio it shows {shows}')
+    if any(w in own(log) for w in ('Tester', 'Covers')): more.append('the log names a song')
+    return bad + more
+
+
+def media():
+    """the media tile, which is higher: play, and the full screen, where its buttons are"""
+    log, bad, _ = run('media', [], '--media --state 3,3 --signal 4,touched,0,300,720 --signal 4.1,touched,2,300,720 --signal 7,touched,0,660,720 --signal 7.1,touched,2,660,720 --exit-after 9', False)
+    return bad + lacks(log, 'place 8,160 748 x 655', 'device 44 at 44100', 'asking for full screen')
 
 
 def demo():
@@ -245,6 +273,39 @@ def again():
         bad += more + lacks(log, 'the car is told that the music has stopped', 'sound opens')
         if len(s) < 2 or not 3.5 < s[0] + s[1] < 5: bad.append(f'{name}: the first song, of 4 s, in two parts: {s}')
     return bad
+
+
+def chosen():
+    """the radio, and then this app again, chosen at the wheel: the unit gives the sound back without a word, only an app that asks hears of it"""
+    log, bad, _ = run('chosen', ALL, '--silent --exit-after 14')
+    s = seconds(log)
+    return bad + lacks(log, 'the car is told that the music has stopped', 'sound opens') + [f'the first song in two parts: {s}'] * (len(s) < 2 or not 3.5 < s[0] + s[1] < 6.5)
+
+
+def goes_on():
+    """closed while it played, as the unit does when the driver chooses the radio: the next start goes on there. Not after a pause, not if the app has just failed, and it waits for the stick"""
+    def data(folder): return {ln[0]: ln[1] for ln in state(folder) if len(ln) > 1}
+    log, bad, folder = run('goes_on', ALL, '--close-at 11.2')
+    was = data(folder)
+    if was.get('playing') != '1': bad.append(f'closed while it played, but kept as {was.get("playing")}')
+    log, more, _ = run('goes_on', [], '--exit-after 5')
+    bad += more + lacks(log, 'goes on where it was closed', 'sound opens')
+    # paused in the middle of a song
+    log, more, folder = run('goes_on-4', ALL + [(10.3, *PAUSE)], '--close-at 11.6')
+    bad += more
+    if data(folder).get('playing') != '0' or data(folder).get('at', '0') == '0': bad.append(f'paused, but kept as {data(folder)}')
+    log, more, _ = run('goes_on-4', [], '--exit-after 5')
+    bad += more + ['it plays after a pause'] * ('sound opens' in log)
+    # it ends without a word soon after it began by itself
+    run('goes_on-2', ALL, '--close-at 11.2')
+    log, more, folder = run('goes_on-2', [], '--exit-after 4.5')
+    bad += more + lacks(log, 'goes on where it was closed')
+    if data(folder).get('playing') != '0': bad.append('a song that ended the app at once would begin again')
+    # no stick
+    run('goes_on-3', ALL, '--close-at 11.2')
+    shutil.move(OUT / 'goes_on-3/root/UH1', OUT / 'goes_on-3/away')
+    log, more, _ = run('goes_on-3', [], '--exit-after 5', False)
+    return bad + more + ['it goes on without its file'] * ('goes on' in log or 'cannot be played' in log)
 
 
 def refused():
@@ -296,7 +357,7 @@ def page():
     p.hear('touched', 'keyed')
     im = p.shot('tile')
     p.outside(im, (4, 600), (300, 315), (300, 900))
-    p.expect('inside the tile', im.pixelColor(12, 800).name(), '#000000')
+    p.expect('inside the tile', im.pixelColor(12, 800).name(), '#1b1d21')
     p.tap('skin')
     x, y = 8 + 748 // 2, 499 + 397 // 2
     p.expect('a touch, in the places of the screen', [(t[0], t[1]) for t in p.told if t[0] == 'touched'], [('touched', 0), ('touched', 2)])
@@ -316,8 +377,8 @@ def build():
 
 build()
 # these take all the processor's cores: beside them the simulators would be too slow for the touches
-results = {f.__name__: f() for f in (engine, damaged, songs, headers, huge) if not app.only or f.__name__ in app.only}
-results.update(app.together({f.__name__: f for f in (strange, moved, again, plays, buttons, tile, demo, seek, radio, refused, hidden, skin, bad_skin, kept)}))
+results = {f.__name__: f() for f in (engine, damaged, songs, covers, headers, huge) if not app.only or f.__name__ in app.only}
+results.update(app.together({f.__name__: f for f in (strange, moved, again, plays, buttons, tile, media, display, demo, seek, radio, chosen, goes_on, refused, hidden, skin, bad_skin, kept)}))
 results.update(app.usual())
 if not app.only or 'page' in app.only: results['page'] = page()     # last and here: Qt wants the first thread
 app.report(results)

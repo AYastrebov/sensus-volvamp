@@ -42,7 +42,7 @@ Item {
     Rectangle {
         x: root.placeX; y: root.placeY
         width: root.placeWidth; height: root.placeHeight
-        color: "#000000"
+        color: root.placeY > 56 ? "#1b1d21" : "#000000"      // in the tile what its buttons leave free looks like them
         clip: true
 
         MouseArea {

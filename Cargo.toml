@@ -12,6 +12,8 @@ miniz_oxide = { version = "0.9", default-features = false, features = ["with-all
 ab_glyph = { version = "0.2", default-features = false, features = ["libm"] }
 libm = "0.2"
 nanomp3-core = { version = "0.2", default-features = false, features = ["layer12"] }
+zune-core = { version = "0.5", default-features = false }
+zune-jpeg = { version = "0.5", default-features = false, features = ["scaled"] }
 [profile.release]
 panic = "abort"
 opt-level = 2

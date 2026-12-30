@@ -273,7 +273,12 @@ impl Gui {
         self.views.clear();
         if sw <= 0 || sh <= 0 { return }
         if let Some(t) = self.window_of("va.tile").filter(|_| self.small) {
-            let l = self.windows[t].layouts[self.windows[t].shown];
+            // of its layouts the highest that fits as wide as the place is; by what they say, for measuring one unpacks its pictures
+            let all = self.windows[t].layouts.clone();
+            let mut best = (0, 0);
+            for (i, l) in all.iter().enumerate() { let o = &self.nodes[*l as usize]; let (w, h) = (o.get("maximum_w").map_or(0, number).max(1), o.get("maximum_h").map_or(0, number)); if h > best.1 && (best.1 == 0 || sw * h / w <= sh + 1) { best = (i, h) } }
+            self.windows[t].shown = best.0;
+            let l = all[best.0];
             let (w, h) = self.layout_size(l);
             let (pw, ph) = if sw * h / w > sh { (sh * w / h, sh) } else { (sw, sw * h / w) };
             self.views.push(View { window: t, place: Rect::new((sw - pw) / 2, 0, pw, ph), part: Rect::new(0, 0, w, h), w, h, picture: Image::dense(w, h, Self::dense(w, h, pw, w)), fresh: false, given: false });

@@ -3,7 +3,7 @@
 //! The kit's tile.cpp calls the on_ functions, all on Qt's thread. Touches wait for the next beat, so that nothing runs inside of something else.
 #![no_std]
 extern crate alloc;
-mod disk; mod flac; mod heap; #[allow(dead_code)] mod gui; #[allow(dead_code)] mod maki; mod names; mod paint; mod player; mod png; #[allow(dead_code)] mod script; #[allow(dead_code)] mod skin; mod song; mod source; mod tags; mod tone; #[allow(dead_code)] mod wal; mod wav; mod xml;
+mod cover; mod disk; mod flac; mod heap; #[allow(dead_code)] mod gui; #[allow(dead_code)] mod maki; mod names; mod paint; mod player; mod png; #[allow(dead_code)] mod script; #[allow(dead_code)] mod skin; mod song; mod source; mod tags; mod tone; #[allow(dead_code)] mod wal; mod wav; mod xml;
 #[path = "../kit/rust/unit.rs"] #[allow(dead_code)] mod unit;
 
 use alloc::{collections::VecDeque, format, string::{String, ToString}, vec, vec::Vec};
@@ -59,7 +59,14 @@ struct App {
     owed: u32,
     /// where the tile was when Qt was last asked to draw
     tile_at: (i32, i32),
+    /// what is being read, or was, for the driver display: the song's path; and how many covers were written
+    telling: bool, told: String, covers: u32,
+    /// milliseconds of music since the app started. After five seconds the song is known to be harmless
+    sounded: u32,
+    /// it played when it was closed, as the unit does when the driver chooses the radio: the seconds left in which it goes on once its file is there
+    going_on: u32,
 }
+const HARMLESS: u32 = 5000;
 struct Slot(RefCell<Option<App>>);
 unsafe impl Sync for Slot {} // Qt's thread only
 static APP: Slot = Slot(RefCell::new(None));
@@ -83,9 +90,11 @@ fn bare(path: &str) -> String { let n = path.rsplit('\\').next().unwrap_or(path)
     let mut a = App {
         gui: None, loading: false, base, tracks: Vec::new(), current: 0, id: 0, wanted: Playing::Stopped, resume: 0, failures: 0, folder: String::new(), files: Vec::new(), sticks: 0, listing: false, reading: false,
         shuffle: false, repeat: 0, seed: now | 1, theme: 0, eq: tone::Setting { volume: 200, balance: 0, on: false, preamp: 0, bands: [0; 10] }, eq_sent: None,
-        touches: VecDeque::new(), keys: VecDeque::new(), at: now, beat: 0, new_since: 0, dirty: false, owed: 0, tile_at: (0, 0),
+        touches: VecDeque::new(), keys: VecDeque::new(), at: now, beat: 0, new_since: 0, dirty: false, owed: 0, tile_at: (0, 0), telling: false, told: String::new(), covers: 0, sounded: 0, going_on: 0,
     };
     a.restore();
+    // before anything of it is played: a song that ends the app does not begin by itself again
+    if a.going_on > 0 { a.keep(); unit::flush() }
     if !player::start() { log("no thread for the music") }
     // a skin that ended the app twice while it was new is not opened again
     let trying = a.data("trying-skin");
@@ -138,7 +147,7 @@ impl App {
             match what {
                 "volume" => self.eq.volume = n.clamp(0, 255), "balance" => self.eq.balance = n.clamp(-127, 127), "eq" => self.eq.on = n != 0, "preamp" => self.eq.preamp = n.clamp(-127, 127),
                 "bands" => for (b, v) in self.eq.bands.iter_mut().zip(v.split(' ')) { *b = v.parse().unwrap_or(0).clamp(-127, 127) },
-                "shuffle" => self.shuffle = n != 0, "repeat" => self.repeat = n, "theme" => self.theme = n.max(0) as usize, "current" => self.current = n.max(0) as usize, "at" => self.resume = n.max(0) as u32,
+                "playing" => self.going_on = if n != 0 { 60 } else { 0 }, "shuffle" => self.shuffle = n != 0, "repeat" => self.repeat = n, "theme" => self.theme = n.max(0) as usize, "current" => self.current = n.max(0) as usize, "at" => self.resume = n.max(0) as u32,
                 "song" if !v.is_empty() && self.tracks.len() < SONGS => { let t = f.next().unwrap_or(""); self.tracks.push(Track { path: v.into(), title: if t.is_empty() { bare(v) } else { t.into() }, known: true }) }
                 _ => {}
             }
@@ -151,6 +160,8 @@ impl App {
         let mut s = format!("volume\t{}\nbalance\t{}\neq\t{}\npreamp\t{}\nbands\t", e.volume, e.balance, e.on as i32, e.preamp);
         for b in e.bands { let _ = write!(s, "{b} "); }
         let at = if self.id > 0 { player::AT.load(Relaxed) } else { self.resume };
+        let playing = self.wanted == Playing::Playing && self.sounded >= HARMLESS;
+        let _ = write!(s, "\nplaying\t{}", playing as i32);
         let _ = writeln!(s, "\nshuffle\t{}\nrepeat\t{}\ntheme\t{}\ncurrent\t{}\nat\t{at}", self.shuffle as i32, self.repeat, self.theme, self.current);
         for t in &self.tracks { let _ = writeln!(s, "song\t{}\t{}", t.path, t.title); }
         unit::later("state", s.into_bytes());
@@ -246,7 +257,7 @@ impl App {
         let some: Vec<String> = self.tracks.iter().filter(|t| !t.known).take(12).map(|t| t.path.clone()).collect();
         if some.is_empty() { return }
         self.reading = true;
-        let begun = unit::background(move |_| some.into_iter().map(|p| { let t = disk::head(&p, 128 << 10).and_then(|b| tags::title(&b)); (p, t) }).collect::<Vec<_>>(), |n| if let News::Done(r) = n { app(|a| {
+        let begun = unit::background(move |_| some.into_iter().map(|p| { let t = disk::File::open(&p).and_then(|mut f| tags::tag(&mut |at, to| f.read(at, to)).name()); (p, t) }).collect::<Vec<_>>(), |n| if let News::Done(r) = n { app(|a| {
             a.reading = false;
             for (p, title) in r { if let Some(t) = a.tracks.iter_mut().find(|t| t.path == p) { t.known = true; if let Some(n) = title { t.title = n } } }
             a.show_songs();
@@ -254,6 +265,34 @@ impl App {
             a.dirty = true;
         }) });
         if begun.is_none() { self.reading = false }
+    }
+
+    /// The song on the driver display, with its cover. What the file says is read on another thread, one song at a time
+    fn tell(&mut self) {
+        if self.telling || self.id == 0 { return }
+        let Some(t) = self.tracks.get(self.current) else { return };
+        if t.path == self.told { return }
+        let (path, name) = (t.path.clone(), bare(&t.path));
+        // another name each time: the display may keep a picture by its name
+        let file = self.data(if self.covers % 2 == 0 { "cover0.bmp" } else { "cover1.bmp" });
+        (self.telling, self.told) = (true, path.clone());
+        let begun = unit::background(move |_| {
+            let (mut t, mut picture) = (tags::Tag::default(), String::new());
+            if let Some(mut f) = disk::File::open(&path) {
+                let mut read = |at: u64, to: &mut [u8]| f.read(at, to);
+                t = tags::tag(&mut read);
+                if let Some(b) = tags::cover(&mut read, &t).and_then(|b| cover::small(&b)) { if disk::write(&file, &b) { picture = file } }
+            }
+            let title = if t.title.is_empty() { name } else { t.title };
+            let line = |s: String| { let mut b = s.into_bytes(); b.push(0); b };
+            player::Shown { lines: ["VolvAmp".into(), t.artist, t.album, title].map(line), picture: line(picture) }
+        }, |n| if let News::Done(s) = n { app(|a| {
+            a.telling = false;
+            if s.picture.len() > 1 { a.covers += 1 }
+            // another song may have been chosen meanwhile: that one is next
+            if a.tracks.get(a.current).is_some_and(|t| t.path == a.told) { player::order(Order::Show(s)) }
+        }) });
+        if begun.is_none() { self.telling = false }
     }
 
     /* ---- the files ---- */
@@ -323,6 +362,7 @@ impl App {
     /* ---- playing ---- */
 
     fn play(&mut self, n: usize, at: u32, paused: bool) {
+        self.going_on = 0;
         let Some(t) = self.tracks.get(n) else { return };
         self.id += 1;
         player::order(Order::Play { path: t.path.clone(), id: self.id, at, paused });
@@ -332,7 +372,7 @@ impl App {
         self.name_song();
         self.dirty = true;
     }
-    fn stop(&mut self) { player::order(Order::Stop); self.wanted = Playing::Stopped }
+    fn stop(&mut self) { player::order(Order::Stop); self.wanted = Playing::Stopped; self.going_on = 0; self.dirty = true }
     /// by: 1 or -1; own: the song has ended by itself
     fn step(&mut self, by: i32, own: bool) {
         let all = self.tracks.len();
@@ -351,6 +391,7 @@ impl App {
     /// The song waits, for the car has given the sound to another
     fn taken(&self) -> bool { self.id > 0 && self.wanted == Playing::Playing && player::ID.load(Relaxed) == self.id && player::STATE.load(Acquire) == player::TAKEN }
     fn wish(&mut self, w: Wish) {
+        if !matches!(w, Wish::Volume(_) | Wish::Balance(_) | Wish::Full | Wish::Equaliser) { self.going_on = 0; self.dirty = true }
         match w {
             Wish::Play => match self.wanted { Playing::Playing if self.taken() => player::order(Order::Resume), Playing::Paused if self.id > 0 => { player::order(Order::Resume); self.wanted = Playing::Playing } _ if self.tracks.is_empty() => { if unsafe { &*tile_place() }.state != 4 { unsafe { tile_full_screen() } } if let Some(g) = &mut self.gui { g.act("EJECT", "", 0) } } _ => { self.failures = 0; self.play(self.current, self.resume, false) } },
             Wish::Pause => match self.wanted { Playing::Playing => { player::order(Order::Pause); self.wanted = Playing::Paused } Playing::Paused => self.wish(Wish::Play), _ => {} },
@@ -375,7 +416,7 @@ impl App {
     /// Another song while nothing plays: it is only chosen
     fn choose(&mut self, by: i32) { let all = self.tracks.len() as i32; if all > 0 { self.current = (self.current as i32 + by).rem_euclid(all) as usize; self.resume = 0; self.name_song(); self.dirty = true } }
 
-    fn follow_player(&mut self) {
+    fn follow_player(&mut self, passed: u32) {
         if self.wanted != Playing::Stopped && player::ID.load(Relaxed) == self.id {
             if player::ENDED.swap(0, Acquire) == self.id { self.failures = 0; self.step(1, true) }
             else if player::FAILED.swap(0, Acquire) == self.id {
@@ -386,6 +427,12 @@ impl App {
             }
         }
         let mine = player::ID.load(Relaxed) == self.id && self.id > 0 && self.wanted != Playing::Stopped;
+        if mine && player::STATE.load(Acquire) == player::PLAYING {
+            let was = self.sounded;
+            self.sounded = was.saturating_add(passed.min(500));
+            // and where it is, now and then: the car may be switched off without a word
+            if (was < HARMLESS && self.sounded >= HARMLESS) || was / 30_000 != self.sounded / 30_000 { self.dirty = true }
+        }
         let Some(g) = &mut self.gui else { return };
         let taken = mine && player::STATE.load(Acquire) == player::TAKEN;
         let show = if taken { Playing::Paused } else { self.wanted };
@@ -411,7 +458,7 @@ impl App {
             // the buttons beside the knob and on the wheel, by Qt's numbers
             match k { 0x0100_0080 => self.wish(if self.wanted == Playing::Playing && !self.taken() { Wish::Pause } else { Wish::Play }), 0x0100_0085 => self.wish(Wish::Pause), 0x0100_0086 => self.wish(if self.wanted == Playing::Playing && !self.taken() { Wish::Pause } else { Wish::Play }), 0x0100_0083 => self.wish(Wish::Next), 0x0100_0082 => self.wish(Wish::Previous), 0x0100_0081 => self.wish(Wish::Stop), _ => {} }
         }
-        self.follow_player();
+        self.follow_player(passed);
         let shown = unsafe { tile_shown() } != 0;
         let p = unsafe { &*tile_place() };
         if let Some(g) = &mut self.gui {
@@ -433,11 +480,17 @@ impl App {
         }
         let wishes: Vec<Wish> = self.gui.as_mut().map_or(Vec::new(), |g| g.wishes.drain(..).collect());
         for w in wishes { self.wish(w) }
+        if self.wanted != Playing::Stopped { self.tell() }
         if self.eq_sent != Some(self.eq) { self.eq_sent = Some(self.eq); player::order(Order::Tone(self.eq)) }
         if self.beat % 50 == 0 {
             let n = disk::sticks().len();
             if n != self.sticks { self.sticks = n; if self.folder.is_empty() || n == 0 { self.look(String::new()) } }
             self.read_tags();
+            if self.going_on > 0 {
+                self.going_on -= 1;
+                // a stick may need some seconds after the start of the car
+                if self.tracks.get(self.current).is_some_and(|t| disk::File::open(&t.path).is_some()) { log("goes on where it was closed"); self.play(self.current, self.resume, false) }
+            }
             if self.dirty { self.keep() }
         }
     }

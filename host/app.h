@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT
- * Between the parts of the program: sound.c and screen.c here, src/lib.rs and src/player.rs in Rust */
+ * Between the parts of the program: sound.c, dim.c and screen.c here, src/lib.rs and src/player.rs in Rust */
 #pragma once
 #include <ihu/ihu.h>
 #include "tile.h"
@@ -12,7 +12,15 @@ int sound_put(const short *stereo, int number);           /* SOUND_FRAMES of the
 int sound_waiting(int *playing);                          /* buffers that are not played yet, and the number given to the one that plays */
 void sound_close(void);
 void sound_idle(void);                                    /* nothing is to play: the car gets its output back */
+void sound_ask(void);                                     /* while it is another's, each second: the car may give it back without a word */
 int sound_whose(void);                                    /* 1 ours, 0 another's, -1 nobody was asked */
+
+/* A call that ends the app must not end it at every start: data\\<name> is there while the first one is under way, with this version in it */
+int may_ask(const wchar_t *name);
+void asked_well(const wchar_t *name);
+
+/* dim.c. UTF-8; picture: the path of a BMP, or "". 1 taken, 0 refused, -1 not on this unit */
+int dim_say(const char *const *line, const char *picture);
 
 /* screen.c, Qt's thread */
 int screen_load(void);

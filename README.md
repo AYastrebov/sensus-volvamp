@@ -15,8 +15,9 @@ The pictures are from the simulator on a PC, with the app's own skin.
 
 - Plays MP3, FLAC and WAV files from a USB stick, one after the other, also while another app is on the screen. Shuffle, repeat, a ten-band equaliser.
 - Opens Winamp3 and Winamp 5 "modern" skins (`.wal`) as they are: layout, colour themes and scripts. The skin's player is as wide as the screen, its playlist or equaliser is below.
-- On the home screen, the open tile has four large buttons, whatever the skin is.
-- When the radio or the phone takes the sound, the song waits and goes on by itself afterwards.
+- On the home screen it takes the media tile, where the radio is. The open tile has four large buttons, whatever the skin is.
+- The driver display shows the artist, album, title and cover of the song, and VolvAmp is in its media menu.
+- When the radio or the phone takes the sound, the song waits and goes on by itself afterwards. If the unit closed the app for the radio, it goes on when you choose VolvAmp again.
 - It does not go online. It cannot tell whether the car drives: **do not use it while driving.**
 
 A short demo song is in the list at the first start: "Megasong" by Emma M. Andersson. It leaves the list when you add your own music, and stays under **Files**.
@@ -39,7 +40,7 @@ Read [what to know first](https://github.com/AYastrebov/sensus-apps#readme), abo
 
 ## If you try it in a car
 
-Please [say how it went](../../issues), with your IHU version. While parked: press play in the open tile and listen to the demo song, then the full screen, a song from a stick, and a skin. Then turn on the radio while a song plays, and turn it off again.
+Please [say how it went](../../issues), with your IHU version. While parked: press play in the open tile and listen to the demo song, then the full screen, a song from a stick, and a skin. Look whether the driver display shows the song. Then choose the radio while a song plays, and VolvAmp again.
 The log is in `\HDD3\homebrew\logs\VolvAmp`, and with a USB stick plugged in while the app is open also on the stick, as `VolvAmp.log`. It has numbers only, never the name of a song, a file or a skin.
 
 ## Building

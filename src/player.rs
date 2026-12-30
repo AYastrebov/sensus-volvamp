@@ -14,6 +14,9 @@ extern "C" {
     fn sound_close();
     fn sound_idle();
     fn sound_whose() -> i32;
+    fn sound_ask();
+    fn dim_say(lines: *const *const u8, picture: *const u8) -> i32;
+    #[link_name = "ihu_x_GetTickCount"] fn GetTickCount() -> u32;
 }
 const FRAMES: usize = 2048; // SOUND_FRAMES in host/app.h
 
@@ -30,7 +33,9 @@ impl<T> Lock<T> {
     }
 }
 
-pub enum Order { Play { path: String, id: u32, at: u32, paused: bool }, Pause, Resume, Stop, Seek(u32), Tone(Setting), Quit }
+pub enum Order { Play { path: String, id: u32, at: u32, paused: bool }, Pause, Resume, Stop, Seek(u32), Tone(Setting), Show(Shown), Quit }
+/// For the driver display, each with a 0 at its end
+pub struct Shown { pub lines: [Vec<u8>; 4], pub picture: Vec<u8> }
 static ORDERS: Lock<Vec<Order>> = Lock::new(Vec::new());
 pub fn order(o: Order) { ORDERS.with(|q| q.push(o)) }
 
@@ -46,8 +51,19 @@ pub fn bars() -> [u8; 22] { let h = &HEARD[NUMBER.load(Relaxed) as usize % 32]; 
 
 pub fn start() -> bool { GONE.store(false, Relaxed); let ok = unsafe { host_thread(work, null_mut()) } != 0; if !ok { GONE.store(true, Relaxed) } ok }
 
-struct Deck { song: Option<Song>, id: u32, rate: i32, length: u32, base: u32, first: i32, number: i32, open: bool, over: bool, state: u32, tone: Tone, setting: Setting }
+struct Deck { song: Option<Song>, id: u32, rate: i32, length: u32, base: u32, first: i32, number: i32, open: bool, over: bool, state: u32, tone: Tone, setting: Setting, shown: Option<Shown>, /** the display has it */ told: bool, said: u32, wait: u32 }
 impl Deck {
+    /// The car takes it only from the app that has its music output, and shows another's when that one had it meanwhile
+    fn tell(&mut self) {
+        let whose = unsafe { sound_whose() };
+        if whose == 0 { self.told = false }
+        if self.told || whose != 1 { return }
+        let Some(s) = &self.shown else { return };
+        let now = unsafe { GetTickCount() };
+        if now.wrapping_sub(self.said) < self.wait { return }
+        let good = unsafe { dim_say(s.lines.each_ref().map(|l| l.as_ptr()).as_ptr(), s.picture.as_ptr()) };
+        (self.told, self.said, self.wait) = (good != 0, now, if good != 0 { 700 } else { 5000 });
+    }
     fn state(&mut self, s: u32) { self.state = s; STATE.store(s, Release) }
     fn hush(&mut self) { if self.open { unsafe { sound_close() } self.open = false } }
     /// Where the listener is, not where the file is read
@@ -98,6 +114,7 @@ impl Deck {
             Order::Stop => { self.hush(); self.song = None; AT.store(0, Relaxed); self.state(STOPPED); unsafe { sound_idle() } }
             Order::Seek(ms) => if self.song.is_some() { self.go_to(ms) },
             Order::Tone(s) => { self.setting = s; if self.rate > 0 { self.tone.set(&s, self.rate) } }
+            Order::Show(s) => { self.shown = Some(s); self.told = false }
             Order::Quit => { self.hush(); self.song = None; unsafe { sound_idle() } return false }
         }
         true
@@ -111,14 +128,15 @@ impl Deck {
 
 unsafe extern "C" fn work(_: *mut c_void) -> u32 {
     let quiet = Setting { volume: 0, balance: 0, on: false, preamp: 0, bands: [0; 10] };
-    let mut d = Deck { song: None, id: 0, rate: 0, length: 0, base: 0, first: 1, number: 0, open: false, over: false, state: STOPPED, tone: Tone::new(), setting: quiet };
+    let mut d = Deck { song: None, id: 0, rate: 0, length: 0, base: 0, first: 1, number: 0, open: false, over: false, state: STOPPED, tone: Tone::new(), setting: quiet, shown: None, told: false, said: 0, wait: 0 };
     let ear = Ear::new();
     let mut s = vec![0i16; FRAMES * 2];
     loop {
         for o in ORDERS.with(core::mem::take) { if !d.obey(o) { GONE.store(true, Release); return 0 } }
         d.place();
+        d.tell();
         // the radio, the phone: when they are done the music goes on
-        if d.state == TAKEN && sound_whose() == 1 { d.state(PLAYING) }
+        if d.state == TAKEN { sound_ask(); if sound_whose() == 1 { d.state(PLAYING) } }
         if d.state != PLAYING { Sleep(15); continue }
         if !d.open {
             match sound_open(d.rate) { 1 => d.open = true, 0 => { d.state(STOPPED); FAILED.store(d.id, Release); continue } _ => { d.state(TAKEN); continue } }

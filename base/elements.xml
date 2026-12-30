@@ -12,6 +12,8 @@
   <bitmap id="va.big.full.down" file="p/big.full.down.png" density="2"/>
   <bitmap id="va.tile" file="p/tile.png" density="2"/>
   <bitmap id="va.tile.display" file="p/tile.display.png" density="2"/>
+  <bitmap id="va.tile.tall" file="p/tile.tall.png" density="2"/>
+  <bitmap id="va.tile.display.tall" file="p/tile.display.tall.png" density="2"/>
   <bitmap id="va.prev" file="p/prev.png" density="2"/>
   <bitmap id="va.prev.down" file="p/prev.down.png" density="2"/>
   <bitmap id="va.play" file="p/play.png" density="2"/>

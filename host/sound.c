@@ -28,13 +28,15 @@ static const struct { void *const *calls; } listener = { calls };
 
 int sound_whose(void) { return owner ? __atomic_load_n(&whose, __ATOMIC_SEQ_CST) : -1; }
 
-/* A call that ends the app must not end it at every start: data\asking-sound is there while one is under way, with this version in it */
-static void mark(wchar_t *path) { wsprintfW(path, L"%sdata\\asking-sound", tile_base()); }
-static int may_ask(void)
+/* The call sends nothing: it only tells `answer` what the unit's library knows. When the driver chooses this app again at the wheel, that is the only news */
+void sound_ask(void) { if (owner && GetTickCount() - asked > 1000) { asked = GetTickCount(); car_ask(owner); } }
+
+static void mark(wchar_t *path, const wchar_t *name) { wsprintfW(path, L"%sdata\\%s", tile_base(), name); }
+int may_ask(const wchar_t *name)
 {
   wchar_t path[320], was[24] = { 0 };
   DWORD n = 0;
-  mark(path);
+  mark(path, name);
   HANDLE f = CreateFileW(path, GENERIC_READ, 0, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
   if (f != INVALID_HANDLE_VALUE) {
     if (!ReadFile(f, was, sizeof was - 2, &n, 0)) n = 0;
@@ -42,13 +44,13 @@ static int may_ask(void)
     const wchar_t *v = tile_version();
     int i = 0;
     while (v[i] && was[i] == v[i]) i++;
-    if (!v[i]) { ihu_log(L"[sound] the app ended while it asked the car for its sound: it does not ask any more"); return 0; }
+    if (!v[i]) { ihu_log(L"[host] the app ended while it was %s: it does not ask any more", name); return 0; }
   }
   f = CreateFileW(path, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
   if (f != INVALID_HANDLE_VALUE) { WriteFile(f, tile_version(), (DWORD)ihu_wcslen(tile_version()) * 2, &n, 0); FlushFileBuffers(f); CloseHandle(f); }
   return 1;
 }
-static void asked_well(void) { wchar_t path[320]; mark(path); DeleteFileW(path); }
+void asked_well(const wchar_t *name) { wchar_t path[320]; mark(path, name); DeleteFileW(path); }
 
 static void *name(HANDLE dll, const wchar_t *n)
 {
@@ -74,12 +76,12 @@ static void find(void)
   *(void **)&car_stopped = name(d, L"?ReportStoppedOutEntertainment@QVICIFResourceStat@@QBA_NXZ");
   *(void **)&car_release = name(d, L"?ReleaseAudioOutputEntertainment@QVICIFResourceStat@@QBA_NXZ");
   *(void **)&car_device = name(d, L"?GetWaveDeviceId@QVICIFMedia@@QBA_NW4QVICIF_SOUND_WAVE_DEVICE_TYPE@1@PAK@Z");
-  if (!get_owner || !get_media || !listen || !car_ask || !car_stopped || !car_release || !car_device || !may_ask()) return;
+  if (!get_owner || !get_media || !listen || !car_ask || !car_stopped || !car_release || !car_device || !may_ask(L"asking-sound")) return;
   void *o = get_owner();
   media = o ? get_media() : 0;
   int heard = o && media ? listen(o, &listener) & 0xff : 0;
   ihu_log(L"[sound] the car's answers are heard: %d", heard);
-  if (heard) owner = o; else asked_well();
+  if (heard) owner = o; else asked_well(L"asking-sound");
 }
 
 int sound_open(int rate)
@@ -94,12 +96,12 @@ int sound_open(int rate)
     int said = car_ask(owner) & 0xff;
     asked = GetTickCount();
     for (int i = 0; said && sound_whose() != 1 && i < 100; i++) Sleep(20);
-    if (sound_whose() != 1) { ihu_log(L"[sound] asked the car for its music output: %d, but it is another's", said); if (first) asked_well(); return -1; }
+    if (sound_whose() != 1) { ihu_log(L"[sound] asked the car for its music output: %d, but it is another's", said); if (first) asked_well(L"asking-sound"); return -1; }
     if (!(car_device(media, MUSIC, &device) & 0xff)) device = ANY_DEVICE;
   }
   Format f = { 1, 2, (DWORD)rate, (DWORD)rate * 4, 4, 16, 0 };
   e = wave_open(&out, device, &f, 0, 0, 0);
-  if (first && owner) asked_well();
+  if (first && owner) asked_well(L"asking-sound");
   ihu_log(L"[sound] opens on device %d at %d a second: %d (0 is good)", (int)device, rate, e);
   if (e) { out = 0; return 0; }
   for (int i = 0; i < SOUND_BUFFERS; i++) {

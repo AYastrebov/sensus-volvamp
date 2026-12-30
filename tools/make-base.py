@@ -62,6 +62,8 @@ for s in ('prev', 'play', 'pause', 'stop', 'next', 'eject'): button(s, 58, 52)
 for s in ('prev', 'play', 'pause', 'next', 'full'): button(s, 85, 84, 1.7)      # the open tile
 picture('tile', 374, 198, lambda d, k: d.rectangle(k(0, 0, 374, 198), '#1b1d21'))
 picture('tile.display', 358, 62, plate(358, 62, '#0c0d0f', EDGE, 6))
+picture('tile.tall', 374, 238, lambda d, k: d.rectangle(k(0, 0, 374, 238), '#1b1d21'))
+picture('tile.display.tall', 358, 98, plate(358, 98, '#0c0d0f', EDGE, 6))
 for s in ('shuffle', 'repeat', 'eq', 'list', 'theme'):
     button(s, 40, 32)
     # what is on has the colour of the theme: drawn white, turned by its gammagroup

@@ -22,7 +22,7 @@
     <button id="themes" action="TOGGLE" param="colorthemes" x="326" y="200" image="va.theme" downImage="va.theme.down" activeImage="va.theme.on"/>
   </layout>
 </container>
-<!-- the open tile of the unit's home screen, 748 x 397: whatever the skin is, buttons for a finger -->
+<!-- the open tile of the unit's home screen: whatever the skin is, buttons for a finger. 748 x 397 as the lowest one, 748 x 476 as the media tile -->
 <container id="va.tile" name="Tile">
   <layout id="normal" background="va.tile" minimum_w="374" maximum_w="374" minimum_h="198" maximum_h="198">
     <layer x="8" y="8" image="va.tile.display" ghost="1"/>
@@ -34,5 +34,16 @@
     <button id="tile.play" action="PLAYPAUSE" x="99" y="108" image="va.big.play" downImage="va.big.play.down" activeImage="va.big.pause" activeDownImage="va.big.pause.down"/>
     <button id="tile.next" action="NEXT" x="190" y="108" image="va.big.next" downImage="va.big.next.down"/>
     <button id="tile.full" action="FULLSCREEN" x="281" y="108" image="va.big.full" downImage="va.big.full.down"/>
+  </layout>
+  <layout id="tall" background="va.tile.tall" minimum_w="374" maximum_w="374" minimum_h="238" maximum_h="238">
+    <layer x="8" y="8" image="va.tile.display.tall" ghost="1"/>
+    <text display="songname" ticker="1" x="20" y="20" w="334" h="32" fontsize="25" color="255,255,255"/>
+    <text display="time" x="20" y="64" w="100" h="28" align="left" fontsize="24" color="va.accent"/>
+    <text display="songlength" x="254" y="64" w="100" h="28" align="right" fontsize="24" color="150,150,155"/>
+    <slider action="SEEK" x="8" y="113" w="358" h="26" thumb="va.knob" barmiddle="va.groove"/>
+    <button id="tile.prev" action="PREV" x="8" y="146" image="va.big.prev" downImage="va.big.prev.down"/>
+    <button id="tile.play" action="PLAYPAUSE" x="99" y="146" image="va.big.play" downImage="va.big.play.down" activeImage="va.big.pause" activeDownImage="va.big.pause.down"/>
+    <button id="tile.next" action="NEXT" x="190" y="146" image="va.big.next" downImage="va.big.next.down"/>
+    <button id="tile.full" action="FULLSCREEN" x="281" y="146" image="va.big.full" downImage="va.big.full.down"/>
   </layout>
 </container>

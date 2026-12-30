@@ -32,6 +32,7 @@ The program also contains, under the MIT licence (the text above, with these lin
 - `miniz_oxide`: Copyright (c) 2017 and 2020 Frommi, and oyvindln; from miniz, Copyright 2013-2014 RAD Game Tools and Valve Software,
   Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC. `adler2`: Copyright (C) Jonas Schievink.
 - `nanomp3-core`: Copyright (c) 2025 Robert B. Langer (https://github.com/robbie01/nanomp3), a port of minimp3 by lieff (CC0).
+- `zune-jpeg` and `zune-core`: Copyright (c) zune-image developers (https://github.com/etemesi254/zune-image).
 - `ttf-parser`: Copyright (c) 2018 Yevhenii Reizner. `core_maths`: Copyright (c) 2024 Robert Bastian.
 
 `ab_glyph`, `ab_glyph_rasterizer` and `owned_ttf_parser` (Copyright Alex Butler) are used under the Apache License 2.0, unchanged:
@@ -40,7 +41,7 @@ https://www.apache.org/licenses/LICENSE-2.0
 The format of a skin's scripts and the names of their functions were learnt from Webamp Modern (https://github.com/captbaritone/webamp, MIT,
 Jordan Eldredge). `src/names.rs` is made from its object tables.
 
-How the car is asked for its sound was learnt from aaayd's Android Auto+. The way the picture is put over Qt's is from sensus-slint (MIT, the same author as this app).
+How the car is asked for its sound, and how the driver display is told the song, was learnt from aaayd's Android Auto+. The way the picture is put over Qt's is from sensus-slint (MIT, the same author as this app).
 
 The demo song (`qml/demo.mp3`) is the first 45 seconds of "Megasong" by Emma M. Andersson, faded out and compressed again: https://opengameart.org/content/megasong,
 CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/). The author's note there: "This track has been released into the public domain as of January 2017."

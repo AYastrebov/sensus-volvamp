@@ -4,7 +4,7 @@
 # dependencies = ["unicorn>=2.1", "glfw>=2.7"]
 # ///
 # SPDX-License-Identifier: MIT
-"""The kit's simulator, for all tests of this app, with one error of it mended, and more time for short runs:
+"""The kit's simulator, for all tests of this app, with one error of it mended, and a slower clock on a slow computer:
 
   sim.py [--move SECOND DOTS] and the simulator's own arguments        --move: the unit moves the open tile, of the same size
 
@@ -12,7 +12,8 @@ A second thread is stopped every 4 ms to give the others a turn. When unicorn st
 but the program counter still points at it, and its result may not be written yet. Going on from there makes it again: a lock that the thread has just taken looks taken by another, and all wait for ever.
 This app met that about once in 60 runs, for its memory has such a lock. A real processor does each instruction once.
 
-The kit's tests give two seconds to runs that wait for something of the first second. This app opens its skin meanwhile, and on a slow computer such as GitHub's that was too short."""
+On a computer with four cores or fewer, such as GitHub's, a second of the unit takes three: opening a skin took up to 5.5 s there, and the touches of the tests came too early.
+All times in the tests stay as they are written. A pass never said how fast a unit is."""
 import importlib.util
 import os
 import struct
@@ -73,6 +74,5 @@ if __name__ == '__main__':
         when, far = float(sys.argv[2]), int(sys.argv[3])
         del sys.argv[1:4]
         sim.TileSim.place = property(place, lambda self, p: self.__dict__.__setitem__('place', p))
-    i = sys.argv.index('--exit-after') + 1 if '--exit-after' in sys.argv else 0
-    if i and sys.argv[i] == '2' and '--uptime' in sys.argv: sys.argv[i] = '8'       # with --uptime: the kit's own tests, not those of run.py
+    if len(os.sched_getaffinity(0)) <= 4: sim.TileSim.now = lambda self, now=sim.TileSim.now: now(self) / 3
     sim.main()

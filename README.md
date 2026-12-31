@@ -11,7 +11,7 @@ A music player that wears Winamp3 skins, for Volvo Sensus head units (IHU, Windo
 |---|---|---|---|
 | ![The player with its list, in the style of the unit's own screens](images/volvamp-player.png) | ![Ten bands and a preamp](images/volvamp-equaliser.png) | ![Four colour themes](images/volvamp-colours.png) | ![Four large buttons](images/volvamp-tile.png) |
 
-The pictures are from the simulator on a PC, with the app's own skin. On a unit the letters are the unit's own.
+The pictures show the app's own skin: the open tile in the PC simulator, the others in the unit's own system in an emulator, with its lettering.
 
 - Plays MP3, FLAC and WAV files from a USB stick, one after the other, also while another app is on the screen. Shuffle, repeat, a ten-band equaliser.
 - Opens Winamp3 and Winamp 5 "modern" skins (`.wal`) as they are: layout, colour themes and scripts. The skin's player is as wide as the screen, its playlist or equaliser is below.

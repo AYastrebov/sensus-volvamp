@@ -2,6 +2,14 @@
 
 Each version says what it was tried on: a car with its IHU version, or the simulator only.
 
+## 0.1.4-beta
+
+Tried in the simulator only; **no car has run it yet**.
+
+- Plays music from the unit's own disk too: under **Files**, "Music on the unit" is beside the sticks.
+- Copies music from a USB stick to the unit: **Copy** beside a song or a folder, **Copy all** for the open folder. It goes on while you play or do something else in the app; **Stop** ends it. What is on the unit already is not copied again, and 200 MB of the disk stay free.
+- **Delete** beside the songs and folders on the unit; a second tap within four seconds does it. Nothing on a stick is ever deleted.
+
 ## 0.1.3-beta
 
 Tried in the simulator and on the unit's own system in an emulator; **no car has run it yet**.

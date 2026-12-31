@@ -11,7 +11,7 @@
                                                                              --silent: the car takes the sound after 2 s, and gives it back after 4 without saying so
 
 On a computer with four cores or fewer, such as GitHub's, a second of the unit takes three: opening a skin took up to 5.5 s there, and the touches of the tests came too early.
-All times in the tests stay as they are written. A pass never said how fast a unit is."""
+SLOW=1 does the same on a larger computer that is busy with something else. All times in the tests stay as they are written. A pass never said how fast a unit is."""
 import importlib.util
 import os
 import sys
@@ -64,5 +64,5 @@ if __name__ == '__main__':
         when, far = float(sys.argv[2]), int(sys.argv[3])
         del sys.argv[1:4]
         sim.TileSim.place = property(place, lambda self, p: self.__dict__.__setitem__('place', p))
-    if len(os.sched_getaffinity(0)) <= 4: sim.TileSim.now = lambda self, now=sim.TileSim.now: now(self) / 3
+    if len(os.sched_getaffinity(0)) <= 4 or os.environ.get('SLOW'): sim.TileSim.now = lambda self, now=sim.TileSim.now: now(self) / 3
     sim.main()

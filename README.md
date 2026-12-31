@@ -13,7 +13,8 @@ A music player that wears Winamp3 skins, for Volvo Sensus head units (IHU, Windo
 
 The pictures show the app's own skin: the open tile in the PC simulator, the others in the unit's own system in an emulator, with its lettering.
 
-- Plays MP3, FLAC and WAV files from a USB stick, one after the other, also while another app is on the screen. Shuffle, repeat, a ten-band equaliser.
+- Plays MP3, FLAC and WAV files from a USB stick or from the unit's own disk, one after the other, also while another app is on the screen. Shuffle, repeat, a ten-band equaliser.
+- Copies songs and whole folders from a stick to the unit, so that you need the stick no more.
 - Opens Winamp3 and Winamp 5 "modern" skins (`.wal`) as they are: layout, colour themes and scripts. The skin's player is as wide as the screen, its playlist or equaliser is below.
 - Its own skin looks like the unit's own screens and uses the unit's own lettering.
 - On the home screen it takes the media tile, where the radio is. The open tile has four large buttons, whatever the skin is.
@@ -22,6 +23,16 @@ The pictures show the app's own skin: the open tile in the PC simulator, the oth
 - It does not go online. It cannot tell whether the car drives: **do not use it while driving.**
 
 A short demo song is in the list at the first start: "Megasong" by Emma M. Andersson. It leaves the list when you add your own music, and stays under **Files**.
+
+## Music on the unit
+
+Open **Files** and the stick. **Copy** beside a song or a folder copies it to the unit, **Copy all** what is in the open folder and up to six folders deep in it. The music plays on meanwhile; **Stop** ends the copying, and what was whole by then stays.
+The copies are under **Files**, **Music on the unit**, in the folders they had on the stick. **Add all** there puts them on the list: songs that you had added from the stick go on needing it.
+
+- A song whose name and size are on the unit already is not copied again: it says "On unit". Another song of the same name gets a number.
+- 200 MB of the unit's disk always stay free. If there is no more room, the copying ends and says so.
+- **Delete** beside a song or a folder on the unit needs a second tap, "Sure?". Nothing on a stick is ever deleted.
+- An update of the app keeps the music; removing the app may delete it.
 
 **Skins are not included.** Those of Winamp belong to their owners. Put a `.wal` on the stick, open **Files**, and tap it; the app keeps a copy. "VolvAmp's own skin", beside the sticks, goes back.
 
@@ -41,7 +52,7 @@ Read [what to know first](https://github.com/AYastrebov/sensus-apps#readme), abo
 
 ## If you try it in a car
 
-Please [say how it went](../../issues), with your IHU version. While parked: press play in the open tile and listen to the demo song, then the full screen, a song from a stick, and a skin. Look whether the driver display shows the song. Then choose the radio while a song plays, and VolvAmp again.
+Please [say how it went](../../issues), with your IHU version. While parked: press play in the open tile and listen to the demo song, then the full screen, a song from a stick, a copy of it on the unit without the stick, and a skin. Look whether the driver display shows the song. Then choose the radio while a song plays, and VolvAmp again.
 The log is in `\HDD3\homebrew\logs\VolvAmp`, and with a USB stick plugged in while the app is open also on the stick, as `VolvAmp.log`. It has numbers only, never the name of a song, a file or a skin.
 
 ## Building

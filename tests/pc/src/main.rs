@@ -117,7 +117,7 @@ fn main() {
     let mut g = Gui::new(s, W, H);
     println!("loaded {:?} in {:?}: {} objects, {} scripts, {} themes, windows {:?}", g.skin.name, t.elapsed(), g.nodes.len(), g.programs.len(), g.skin.themes.len(), g.windows.iter().map(|w| &w.id[..]).collect::<Vec<_>>());
     g.state.songs = (1..=30).map(|i| Song { title: format!("Example Artist - Song number {i}"), ms: 180_000 + i * 7_000 }).collect();
-    g.state.entries = (1..=5).map(|i| Entry { name: format!("Album {i}"), folder: true }).collect();
+    g.state.entries = (1..=5).map(|i| Entry { name: format!("Album {i}"), folder: true, act: Act::Copy }).collect(); g.state.place = Where::Stick;
     g.state.info = "320 kbps 44 kHz stereo".into(); (g.state.kbps, g.state.khz, g.state.channels) = (320, 44, 2);
     g.state.current = 2; g.state.length = 215_000; g.state.at = 83_000;
     g.titled("Example Artist - Song number 3");

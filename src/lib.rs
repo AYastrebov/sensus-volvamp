@@ -3,11 +3,11 @@
 //! The moments of the app are those of the kit's crate `sensus`, all on Qt's thread; what the page tells waits there for the next beat.
 #![no_std]
 extern crate alloc;
-mod cover; mod disk; mod flac; #[allow(dead_code)] mod gui; #[allow(dead_code)] mod maki; mod names; mod paint; mod player; mod png; #[allow(dead_code)] mod script; #[allow(dead_code)] mod skin; mod song; mod source; mod tags; mod tone; #[allow(dead_code)] mod wal; mod wav; mod xml;
+mod copies; mod cover; mod disk; mod flac; #[allow(dead_code)] mod gui; #[allow(dead_code)] mod maki; mod names; mod paint; mod player; mod png; #[allow(dead_code)] mod script; #[allow(dead_code)] mod skin; mod song; mod source; mod tags; mod tone; #[allow(dead_code)] mod wal; mod wav; mod xml;
 
 use alloc::{collections::VecDeque, format, string::{String, ToString}, vec, vec::Vec};
 use core::{fmt::Write, mem::take, sync::atomic::Ordering::{Acquire, Relaxed}};
-use gui::{Entry, Gui, Playing, Song, Wish};
+use gui::{Act, Entry, Gui, Playing, Song, Where, Wish};
 use player::Order;
 use sensus::{log, now, page, unit::{self, News}};
 
@@ -18,7 +18,7 @@ extern "C" { fn font_open(size: *mut u32) -> *const u8; fn font_good();
 }
 sensus::app! { App, "amp", app_touch(what, x, y) => touched, app_key(key) => keyed }
 
-const SONGS: usize = 2000;
+const SONGS: usize = copies::MOST;
 const SKIN: usize = 24 << 20;
 const OWN: &str = "VolvAmp's own skin";
 
@@ -39,6 +39,8 @@ struct App {
     sounded: u32,
     /// it played when it was closed, as the unit does when the driver chooses the radio: the seconds left in which it goes on once its file is there
     going_on: u32,
+    /// the songs that are being copied to the unit; the row whose Delete was tapped, and when; the files have changed and are to be read again
+    copying: Option<unit::Task>, sure: Option<(usize, u32)>, deleting: bool, stale: bool,
 }
 const HARMLESS: u32 = 5000;
 /// A skin is made on another thread and handed over whole: nothing of it stays behind, so its counted pointers are never shared
@@ -50,6 +52,7 @@ fn is_song(n: &str) -> bool { ends(n, &[".mp3", ".flac", ".wav"]) }
 /// The song that comes with the app: the list of a first start, and always to be found beside the sticks
 fn demo() -> String { String::from_utf16_lossy(&page::folder()) + "qml\\demo.mp3" }
 const DEMO: &str = "Demo song";
+const MUSIC: &str = "Music on the unit";
 fn bare(path: &str) -> String { let n = path.rsplit('\\').next().unwrap_or(path); n.rsplit_once('.').map_or(n, |n| n.0).into() }
 
 impl sensus::App for App {
@@ -60,7 +63,10 @@ impl sensus::App for App {
             gui: None, loading: false, base: String::from_utf16_lossy(&sensus::disk::own()), tracks: Vec::new(), current: 0, id: 0, wanted: Playing::Stopped, resume: 0, failures: 0, folder: String::new(), files: Vec::new(), sticks: 0, listing: false, reading: false,
             shuffle: false, repeat: 0, seed: now | 1, theme: 0, eq: tone::Setting { volume: 200, balance: 0, on: false, preamp: 0, bands: [0; 10] }, eq_sent: None,
             touches: VecDeque::new(), keys: VecDeque::new(), at: now, beat: 0, new_since: 0, dirty: false, owed: 0, tile_at: (0, 0), telling: false, told: String::new(), covers: 0, sounded: 0, going_on: 0,
+            copying: None, sure: None, deleting: false, stale: false,
         };
+        // what an end in the middle of a copy has left
+        disk::delete(&a.data("copying"));
         a.restore();
         // before anything of it is played: a song that ends the app does not begin by itself again
         if a.going_on > 0 { a.keep(); unit::flush() }
@@ -74,6 +80,7 @@ impl sensus::App for App {
     fn shown(&mut self, shown: bool) { if !shown { self.keep() } else if let Some(g) = &mut self.gui { g.changed = true } }
     fn end(&mut self) {
         self.keep();
+        if let Some(t) = &self.copying { t.stop() }
         disk::delete(&self.data("trying-skin"));
         // now, for the unit may not wait until the music is silent
         unit::flush();
@@ -90,6 +97,7 @@ impl sensus::App for App {
             match k { 0x0100_0080 => self.wish(if self.wanted == Playing::Playing && !self.taken() { Wish::Pause } else { Wish::Play }), 0x0100_0085 => self.wish(Wish::Pause), 0x0100_0086 => self.wish(if self.wanted == Playing::Playing && !self.taken() { Wish::Pause } else { Wish::Play }), 0x0100_0083 => self.wish(Wish::Next), 0x0100_0082 => self.wish(Wish::Previous), 0x0100_0081 => self.wish(Wish::Stop), _ => {} }
         }
         self.follow_player(passed);
+        if self.sure.is_some_and(|s| now.wrapping_sub(s.1) > 4000) { self.sure = None; self.show_files() }
         let shown = page::shown();
         let p = page::place();
         if let Some(g) = &mut self.gui {
@@ -114,8 +122,10 @@ impl sensus::App for App {
         if self.wanted != Playing::Stopped { self.tell() }
         if self.eq_sent != Some(self.eq) { self.eq_sent = Some(self.eq); player::order(Order::Tone(self.eq)) }
         if self.beat % 50 == 0 {
-            let n = disk::sticks().len();
-            if n != self.sticks { self.sticks = n; if self.folder.is_empty() || n == 0 { self.look(String::new()) } }
+            let s = disk::sticks();
+            let gone = !self.folder.is_empty() && !self.unit_open() && !s.iter().any(|s| s == copies::stick(&self.folder));
+            if s.len() != self.sticks { self.sticks = s.len(); self.stale |= self.folder.is_empty() }
+            if gone { self.look(String::new()) } else if take(&mut self.stale) { self.stale = self.listing; let f = self.folder.clone(); self.look(f) }
             self.read_tags();
             if self.going_on > 0 {
                 self.going_on -= 1;
@@ -321,34 +331,39 @@ impl App {
 
     fn show_files(&mut self) {
         let Some(g) = &mut self.gui else { return };
-        g.state.folder = self.folder.clone();
-        let mut e: Vec<Entry> = self.files.iter().map(|f| Entry { name: f.name.clone(), folder: f.folder }).collect();
-        if self.folder.is_empty() { e.extend([OWN, DEMO].map(|n| Entry { name: n.into(), folder: false })) }
-        g.state.note = if e.is_empty() { "No music and no skins here".into() } else { String::new() };
+        let music = self.base.clone() + "music";
+        let place = if self.folder.is_empty() { Where::Top } else if self.folder.starts_with(&music) { Where::Unit } else { Where::Stick };
+        g.state.place = place;
+        // the heading is the last part of it
+        g.state.folder = if self.folder == music { "\\\\On the unit".into() } else { self.folder.clone() };
+        let act = |i: usize, f: &disk::Item| match place { Where::Unit => if self.sure.is_some_and(|s| s.0 == i) { Act::Sure } else { Act::Delete }, Where::Stick if f.here => Act::Here, Where::Stick if f.folder || is_song(&f.name) => Act::Copy, _ => Act::None };
+        let mut e: Vec<Entry> = self.files.iter().enumerate().map(|(i, f)| Entry { name: f.name.clone(), folder: f.folder, act: act(i, f) }).collect();
+        if place == Where::Top { e.extend([OWN, DEMO].map(|n| Entry { name: n.into(), ..Entry::default() })) }
+        g.state.note = if !e.is_empty() { String::new() } else if self.folder == music { "No music yet: open a USB stick, then Copy".into() } else { "No music and no skins here".into() };
         g.state.entries = e;
         g.changed = true;
     }
     fn look(&mut self, folder: String) {
         if self.listing { return }
         self.listing = true;
-        let f = folder.clone();
+        let (f, music) = (folder.clone(), self.data("music"));
         let begun = unit::background(move |_| {
-            if f.is_empty() { let s = disk::sticks(); let many = s.len() > 1; return s.iter().enumerate().map(|(i, _)| disk::Item { name: if many { format!("USB stick {}", i + 1) } else { "USB stick".into() }, folder: true }).collect() }
+            let row = |name: String, path: String| disk::Item { name, path, folder: true, size: 0, here: false };
+            if f.is_empty() { let s = disk::sticks(); let many = s.len() > 1; return s.into_iter().enumerate().map(|(i, s)| row(if many { format!("USB stick {}", i + 1) } else { "USB stick".into() }, s)).chain([row(MUSIC.into(), music.clone())]).collect() }
             let mut l = disk::list(&f);
             l.retain(|i| i.folder || is_song(&i.name) || ends(&i.name, &[".wal"]));
+            if !f.starts_with(&music) { for i in l.iter_mut().filter(|i| !i.folder && is_song(&i.name)) { i.here = matches!(copies::place(&music, &i.path, i.size), Some(copies::Place::Here)) } }
             l
-        }, move |n| if let News::Done(l) = n { App::with(|a| { a.listing = false; a.folder = folder.clone(); a.files = l; a.show_files() }) });
+        }, move |n| if let News::Done(l) = n { App::with(|a| { a.listing = false; if a.folder != folder { if let Some(g) = &mut a.gui { g.state.ended.clear() } } a.folder = folder.clone(); a.files = l; a.sure = None; a.show_files() }) });
         if begun.is_none() { self.listing = false }
     }
     fn open(&mut self, i: usize) {
         if self.folder.is_empty() {
             if i == self.files.len() { disk::delete(&self.data("skin.wal")); self.theme = 0; self.wear(None); return }
             if i > self.files.len() { return self.play_file(demo()) }
-            if let Some(s) = disk::sticks().into_iter().nth(i) { self.look(s) }
-            return
         }
         let Some(f) = self.files.get(i) else { return };
-        let (path, folder, name) = (format!("{}\\{}", self.folder, f.name), f.folder, f.name.clone());
+        let (path, folder, name) = (f.path.clone(), f.folder, f.name.clone());
         if folder { return self.look(path) }
         if ends(&name, &[".wal"]) { self.say("Opening the skin"); return self.wear(Some(path)) }
         self.play_file(path)
@@ -362,16 +377,7 @@ impl App {
         if self.folder.is_empty() || self.listing { return }
         self.listing = true;
         let from = self.folder.clone();
-        let begun = unit::background(move |_| {
-            let (mut all, mut open) = (Vec::new(), vec![(from, 0)]);
-            while let Some((f, deep)) = open.pop() {
-                let l = disk::list(&f);
-                for i in l.iter().filter(|i| !i.folder && is_song(&i.name)) { all.push(format!("{f}\\{}", i.name)) }
-                if deep < 6 { for i in l.iter().rev().filter(|i| i.folder) { open.push((format!("{f}\\{}", i.name), deep + 1)) } }
-                if all.len() >= SONGS { break }
-            }
-            all
-        }, |n| if let News::Done(l) = n { App::with(|a| {
+        let begun = unit::background(move |line| copies::songs(from, line).into_iter().map(|i| i.path).collect::<Vec<_>>(), |n| if let News::Done(l) = n { App::with(|a| {
             a.listing = false;
             log(&format!("{} songs found", l.len()));
             let first = a.add(l);
@@ -379,6 +385,70 @@ impl App {
             if a.wanted == Playing::Stopped && a.tracks.len() > first { a.play(first, 0, false) }
         }) });
         if begun.is_none() { self.listing = false }
+    }
+
+    /* ---- the unit's own disk ---- */
+
+    fn unit_open(&self) -> bool { self.folder.starts_with(&self.data("music")) }
+    fn ended(&mut self, short: String, long: &str) { self.say(long); if let Some(g) = &mut self.gui { g.state.ended = short; g.state.note.clear() } }
+    fn act(&mut self, i: usize) {
+        let Some(f) = self.files.get(i).cloned() else { return };
+        if self.folder.is_empty() { return }
+        if !self.unit_open() { return self.copy(f) }
+        // a second tap on the same row deletes
+        if self.sure.take().is_none_or(|s| s.0 != i) { self.sure = Some((i, now())); return self.show_files() }
+        self.delete(f)
+    }
+    fn copy_all(&mut self) {
+        if self.folder.is_empty() || self.unit_open() { return }
+        self.copy(disk::Item { name: String::new(), path: self.folder.clone(), folder: true, size: 0, here: false })
+    }
+    fn copy(&mut self, from: disk::Item) {
+        if self.copying.is_some() || self.deleting { return }
+        let (music, part, since) = (self.data("music"), self.data("copying"), now());
+        self.copying = unit::background(move |line| copies::copy(from, &music, &part, line), move |n| { App::with(|a| match n {
+            News::Progress(n) => if let Some(g) = &mut a.gui { let p = Some((n >> 16, n & 0xFFFF)); if g.state.copying != p { g.state.copying = p; g.changed = true } },
+            News::Done(r) => {
+                a.copying = None;
+                if let Some(g) = &mut a.gui { g.state.copying = None }
+                log(&format!("copied {} songs to the unit, {} were there, {} failed, error {}, {} ms{}{}{}", r.copied, r.here, r.failed, r.error, now().wrapping_sub(since), if r.full { ", the disk is full" } else { "" }, if r.gone { ", the stick is gone" } else { "" }, if r.stopped { ", stopped" } else { "" }));
+                let n = r.copied;
+                let songs = format!("{n} {} copied to the unit", if n == 1 { "song" } else { "songs" });
+                if r.full { a.ended("Disk full".into(), &format!("The unit's disk is full: {songs}")) }
+                else if r.gone { a.ended("Stick gone".into(), &format!("The stick is gone: {songs}")) }
+                else if r.stopped { a.ended("Stopped".into(), &format!("Stopped: {songs}")) }
+                else if r.failed > 0 { a.ended(format!("{} failed", r.failed), &format!("{songs}, {} could not be copied", r.failed)) }
+                else if n == 0 && r.here > 0 { a.ended("All here".into(), "These songs are on the unit already") }
+                else if n == 0 { a.ended("No songs".into(), "There are no songs in it") }
+                else { a.ended(format!("{n} copied"), &songs) }
+                a.stale = true;
+            }
+        }); });
+        if self.copying.is_none() { return log("no thread to copy") }
+        if let Some(g) = &mut self.gui { g.state.copying = Some((0, 1)); g.state.ended.clear(); g.changed = true }
+    }
+    fn delete(&mut self, f: disk::Item) {
+        if self.deleting || self.copying.is_some() { return self.show_files() }
+        let below = format!("{}\\", f.path);
+        let hit = |p: &str| p == f.path || p.starts_with(&below);
+        // its songs leave the list, and one that plays ends
+        if self.tracks.get(self.current).is_some_and(|t| hit(&t.path)) { self.stop(); self.resume = 0 }
+        let before = self.tracks.iter().take(self.current).filter(|t| hit(&t.path)).count();
+        self.tracks.retain(|t| !hit(&t.path));
+        self.current = (self.current - before).min(self.tracks.len().saturating_sub(1));
+        self.dirty = true;
+        self.show_songs();
+        self.name_song();
+        self.deleting = true;
+        let music = self.data("music");
+        let begun = unit::background(move |_| copies::delete(&f.path, f.folder, &music, 0), |n| if let News::Done(good) = n { App::with(|a| {
+            a.deleting = false;
+            a.stale = true;
+            log(if good { "deleted from the unit" } else { "not all of it could be deleted" });
+            if !good { a.ended("Not deleted".into(), "Not all of it could be deleted") }
+        }) });
+        if begun.is_none() { self.deleting = false; log("no thread to delete") }
+        self.show_files();
     }
 
     /* ---- playing ---- */
@@ -427,11 +497,12 @@ impl App {
             Wish::Equaliser => { if let Some(g) = &self.gui { self.eq.on = g.state.eq_on; self.eq.preamp = g.state.preamp; self.eq.bands = g.state.bands } self.dirty = true }
             Wish::Song(n) => { self.failures = 0; self.play(n, 0, false) }
             Wish::Open(n) => { self.failures = 0; self.open(n) }
-            Wish::Up => { let up = if self.folder.matches('\\').count() > 1 { self.folder.rsplit_once('\\').map_or("", |f| f.0).into() } else { String::new() }; self.look(up) }
+            Wish::Up => { let up = if self.folder != self.data("music") && self.folder.matches('\\').count() > 1 { self.folder.rsplit_once('\\').map_or("", |f| f.0).into() } else { String::new() }; self.look(up) }
             Wish::Shuffle(on) => { self.shuffle = on; self.dirty = true } Wish::Repeat(n) => { self.repeat = n; self.dirty = true } Wish::Theme(n) => { self.theme = n; self.dirty = true }
             Wish::Remove(n) => if n < self.tracks.len() { self.tracks.remove(n); if n < self.current { self.current -= 1 } self.current = self.current.min(self.tracks.len().saturating_sub(1)); self.show_songs(); self.dirty = true },
             Wish::Clear => { self.stop(); self.tracks.clear(); self.current = 0; self.resume = 0; self.show_songs(); self.name_song(); self.dirty = true }
             Wish::AddAll => { self.failures = 0; self.add_all() }
+            Wish::Act(n) => self.act(n), Wish::CopyAll => self.copy_all(), Wish::StopCopy => if let Some(t) = &self.copying { t.stop() },
             Wish::Crossfade(_) => {}
         }
     }

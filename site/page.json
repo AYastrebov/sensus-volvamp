@@ -9,7 +9,8 @@
     "alt": "The player with its own skin, playing the demo song, between the unit's clock and its climate bar"
   },
   "does": [
-    "Plays MP3, FLAC and WAV files from a USB stick, also while another app is on the screen. Shuffle, repeat, a ten-band equaliser.",
+    "Plays MP3, FLAC and WAV files from a USB stick or from the unit's own disk, also while another app is on the screen. Shuffle, repeat, a ten-band equaliser.",
+    "Copies songs and whole folders from a stick to the unit, and deletes them there.",
     "Opens Winamp3 skins (`.wal`) from the stick as they are, with their colour themes and scripts.",
     "Shows the song and its cover on the driver display, and is in its media menu.",
     "Large buttons in the open tile. When the radio or the phone takes the sound, the song waits and goes on afterwards.",

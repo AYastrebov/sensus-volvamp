@@ -5,13 +5,14 @@ use sensus::disk;
 
 fn units(s: &str) -> Vec<u16> { s.encode_utf16().collect() }
 
-pub struct Item { pub name: String, pub folder: bool }
+/// here: a song on a stick that is on the unit too
+#[derive(Clone)] pub struct Item { pub name: String, pub path: String, pub folder: bool, pub size: u64, pub here: bool }
 /// What is in the folder, folders first, by name. Hidden files are left out: a Mac puts one beside each song
 pub fn list(folder: &str) -> Vec<Item> {
     let mut all = Vec::new();
     // what was read before a stick failed is good
     let _ = disk::list(&units(folder), &mut |e| {
-        if let Ok(name) = String::from_utf16(&e.name) { if !name.starts_with('.') && e.attributes & 2 == 0 { all.push(Item { name, folder: e.dir }) } }
+        if let Ok(name) = String::from_utf16(&e.name) { if !name.starts_with('.') && e.attributes & 2 == 0 { all.push(Item { path: alloc::format!("{folder}\\{name}"), name, folder: e.dir, size: e.size, here: false }) } }
         all.len() < 5000
     });
     all.sort_by_cached_key(|i| (!i.folder, i.name.to_lowercase()));
@@ -42,4 +43,19 @@ pub fn write(path: &str, bytes: &[u8]) -> bool {
     let put = || { let mut f = disk::File::replace(&units(path))?; for p in bytes.chunks(65536) { f.write(p)? } f.finish(0) };
     put().is_ok()
 }
-pub fn delete(path: &str) { let _ = disk::unlink(&units(path)); }
+pub fn delete(path: &str) { let _ = deleted(path); }
+pub fn deleted(path: &str) -> bool { disk::unlink(&units(path)).is_ok() }
+pub fn delete_folder(path: &str) -> bool { disk::rmdir(&units(path)).is_ok() }
+/// None: there is nothing of that name; Some(None): a folder
+pub fn size(path: &str) -> Option<Option<u64>> { disk::stat(&units(path)).map(|e| (!e.dir).then_some(e.size)) }
+pub fn free(folder: &str) -> Option<u64> { disk::space(&units(folder)).map(|s| s.0) }
+pub fn rename(from: &str, to: &str) -> Result<(), u32> { disk::rename(&units(from), &units(to)) }
+/// Makes the folders that a file is to be in; one that cannot be made shows when the file is put there
+pub fn folders(file: &str) { for (i, _) in file.match_indices('\\').skip(1) { let _ = disk::mkdir(&units(&file[..i])); } }
+/// A file that is written piece by piece
+pub struct Out(disk::File);
+impl Out {
+    pub fn new(path: &str) -> Result<Out, u32> { disk::File::replace(&units(path)).map(Out) }
+    pub fn write(&mut self, bytes: &[u8]) -> Result<(), u32> { self.0.write(bytes) }
+    pub fn finish(self) -> Result<(), u32> { self.0.finish(0) }
+}

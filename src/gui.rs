@@ -4,10 +4,14 @@ use alloc::{collections::{BTreeMap, VecDeque}, format, rc::Rc, string::{String, 
 use crate::{maki::{Code, Obj, Val}, paint::{self, Rect}, png::Image, script::{Program, Things}, skin::{self, number, yes, Letters, Skin}, xml::Tag};
 
 #[derive(Clone, Copy, PartialEq, Debug)] pub enum Kind { Layout, Group, Layer, Anim, Button, Toggle, Slider, Text, Vis, Status, Songs, Themes, Curve, Grid, Rect, Other }
-#[derive(Clone, Copy, PartialEq, Debug)] pub enum Wish { Previous, Play, Pause, Stop, Next, Eject, Seek(u32), Volume(i32), Balance(i32), Song(usize), Open(usize), Up, Full, Equaliser, Shuffle(bool), Repeat(i32), Crossfade(bool), Theme(usize), Remove(usize), Clear, AddAll }
+#[derive(Clone, Copy, PartialEq, Debug)] pub enum Wish { Previous, Play, Pause, Stop, Next, Eject, Seek(u32), Volume(i32), Balance(i32), Song(usize), Open(usize), Up, Full, Equaliser, Shuffle(bool), Repeat(i32), Crossfade(bool), Theme(usize), Remove(usize), Clear, AddAll, /** copy or delete what is in that row */ Act(usize), CopyAll, StopCopy }
 #[derive(Clone, Copy, PartialEq, Debug, Default)] pub enum Playing { #[default] Stopped, Paused, Playing }
 #[derive(Clone, Default)] pub struct Song { pub title: String, pub ms: u32 }
-#[derive(Clone, Default)] pub struct Entry { pub name: String, pub folder: bool }
+#[derive(Clone, Default)] pub struct Entry { pub name: String, pub folder: bool, pub act: Act }
+/// What a row of the files offers at its right; Here only says that the song is on the unit
+#[derive(Clone, Copy, PartialEq, Debug, Default)] pub enum Act { #[default] None, Copy, Here, Delete, Sure }
+impl Act { fn text(self) -> &'static str { match self { Act::None => "", Act::Copy => "Copy", Act::Here => "On unit", Act::Delete => "Delete", Act::Sure => "Sure?" } } fn plate(self) -> bool { !matches!(self, Act::None | Act::Here) } }
+#[derive(Clone, Copy, PartialEq, Debug, Default)] pub enum Where { #[default] Top, Stick, Unit }
 
 /// What the player tells the skin
 #[derive(Default)] pub struct State {
@@ -16,7 +20,9 @@ use crate::{maki::{Code, Obj, Val}, paint::{self, Rect}, png::Image, script::{Pr
     pub volume: i32, pub balance: i32, pub bands: [i32; 10], pub preamp: i32, pub eq_on: bool,
     pub songs: Vec<Song>, pub current: usize,
     /// the folder that is open to choose files from
-    pub folder: String, pub entries: Vec<Entry>, pub note: String,
+    pub folder: String, pub place: Where, pub entries: Vec<Entry>, pub note: String,
+    /// songs that are copied now: done, all. And how it ended, for the heading
+    pub copying: Option<(u32, u32)>, pub ended: String,
     /// 0 to 255, 20 columns; loudness left and right
     pub bars: [u8; 20], pub loud: [u8; 2],
 }
@@ -605,7 +611,7 @@ impl Gui {
     }
     /// What the plates above the list say, from the right, and their places
     fn plates(&self, k: Kind, r: Rect) -> Vec<(&'static str, Rect)> {
-        let all: &[&str] = if k == Kind::Themes { &[] } else if self.browsing { &["Add all", "Up"] } else if self.state.songs.is_empty() { &[] } else { &["Clear"] };
+        let all: &[&str] = if k == Kind::Themes { &[] } else if self.browsing { match (self.state.copying, self.state.place) { (None, Where::Top) => &[], (None, Where::Unit) => &["Add all", "Up"], (None, Where::Stick) => &["Add all", "Up", "Copy all"], (_, Where::Top) => &["Stop"], _ => &["Add all", "Up", "Stop"] } } else if self.state.songs.is_empty() { &[] } else { &["Clear"] };
         all.iter().enumerate().map(|(i, s)| (*s, Rect::new(r.x + r.w - 4 - 88 * (i as i32 + 1) + 2, r.y + 3, 86, 28))).collect()
     }
     /// A list as the unit draws its own: a heading, high rows with fine lines, a mark at the right, a narrow bar that shows the place
@@ -615,7 +621,7 @@ impl Gui {
         let clip = clip.cut(&r);
         if let Some(p) = self.skin.picture("va.page") { paint::whole(to, &clip, &p, &Rect::new(r.x, r.y, p.w.max(r.w), p.h), 255) }
         let accent = self.skin.color("va.accent").unwrap_or(0xFFFF_FFFF);
-        let title = if k == Kind::Themes { "Colours".into() } else if !self.browsing { "Songs".into() } else { self.state.folder.rsplit('\\').next().filter(|f| !f.is_empty() && self.state.folder.matches('\\').count() > 1).unwrap_or("Files").to_string() };
+        let title = if k == Kind::Themes { "Colours".into() } else if !self.browsing { "Songs".into() } else if let Some((n, all)) = self.state.copying { format!("{} of {all}", (n + 1).min(all)) } else if !self.state.ended.is_empty() { self.state.ended.clone() } else { self.state.folder.rsplit('\\').next().filter(|f| !f.is_empty() && self.state.folder.matches('\\').count() > 1).unwrap_or("Files").to_string() };
         let plates = self.plates(k, r);
         let room = plates.last().map_or(r.w, |p| p.1.x - r.x);
         self.write(to, &clip.cut(&Rect::new(r.x, r.y, room - 6, head)), F, 17, 0, &title, r.x + 16, r.y + (head - 17) / 2, accent, 255);
@@ -647,7 +653,9 @@ impl Gui {
             let mut from = row.x + 16;
             if let Some(p) = self.skin.picture(mark) { paint::whole(to, &clip, &p, &Rect::new(row.x + 10, row.y + (high - p.h) / 2, p.w, p.h), 255); from = row.x + 46 }
             let mut end = row.x + row.w - 12;
-            let last = if on { "va.l.speaker" } else if mark == "va.l.files" { "va.l.open" } else { "" };
+            let act = if k == Kind::Songs && self.browsing { self.state.entries[i].act } else { Act::None };
+            if act.plate() { let p = Self::act_place(row); self.small_plate(to, &clip, p, act.text(), held && p.has(tx, ty)); end = p.x - 4 } else if act == Act::Here { right = act.text().into() }
+            let last = if on { "va.l.speaker" } else if mark == "va.l.files" && !act.plate() { "va.l.open" } else { "" };
             if let Some(p) = self.skin.picture(if k == Kind::Themes { "" } else { last }) { end -= p.w; paint::whole(to, &clip, &p, &Rect::new(end, row.y + (high - p.h) / 2, p.w, p.h), 255); end -= 4 }
             if !right.is_empty() { let w = self.text_width(F, 14, 0, &right); end -= w; self.write(to, &clip, F, 14, 0, &right, end, row.y + (high - 14) / 2, 0xFF95_9595, 255); end -= 6 }
             self.write(to, &clip.cut(&Rect::new(from, row.y, (end - from).max(0), high)), F, 16, 0, &left, from, row.y + (high - 16) / 2, 0xFFF0_F0F0, 255);
@@ -660,15 +668,26 @@ impl Gui {
             paint::fill(to, &clip, &Rect { y: bar.y + (list.h - part) * top.clamp(0, all - list.h) / (all - list.h), h: part, ..bar }, 0xFF95_9595);
         }
     }
-    const BAR: [[&'static str; 3]; 2] = [["Songs", "Files", "Clear"], ["Songs", "Up", "Add all"]];
+    /// The plate at the right of a row of VolvAmp's own look
+    fn act_place(row: Rect) -> Rect { Rect::new(row.x + row.w - 72, row.y + 6, 66, 28) }
+    /// The same in a row of another skin
+    const ACT: i32 = 62;
+    /// What is above the list in another skin
+    fn bar(&self) -> Vec<String> {
+        let mut b: Vec<String> = if !self.browsing { ["Songs", "Files", "Clear"] } else { ["Songs", "Up", "Add all"] }.map(String::from).into();
+        if self.browsing { match (self.state.copying, self.state.place) { (Some((n, all)), _) => b.push(format!("Stop {}/{all}", (n + 1).min(all))), (_, Where::Stick) => b.push("Copy all".into()), _ => {} } }
+        b
+    }
     fn paint_songs(&mut self, to: &mut Image, clip: &Rect, r: Rect, n: u32) {
         let [back, text, current, picked] = self.list_colors();
         let clip = clip.cut(&r);
         paint::fill(to, &clip, &r, back);
-        for i in 0..3 {
-            let b = Rect::new(r.x + r.w * i / 3, r.y, r.w / 3 - 1, LIST_ROW);
+        let bar = self.bar();
+        let many = bar.len() as i32;
+        for i in 0..many {
+            let b = Rect::new(r.x + r.w * i / many, r.y, r.w / many - 1, LIST_ROW);
             paint::fill(to, &clip, &b, if (i == 0 && !self.browsing) || (i == 1 && self.browsing) { picked } else { skin::faded(picked, 90) });
-            let s = Self::BAR[self.browsing as usize][i as usize];
+            let s = &bar[i as usize];
             // some skins have a text and a mark of nearly one brightness
             let light = |c: u32| (c & 255) * 2 + (c >> 8 & 255) * 5 + (c >> 16 & 255);
             let behind = if (i == 1) == self.browsing && i < 2 { light(picked) } else { light(picked) / 3 };
@@ -684,7 +703,7 @@ impl Gui {
             let row = Rect::new(list.x, list.y + i as i32 * LIST_ROW - top, list.w, LIST_ROW);
             if row.y >= list.y + list.h { break }
             let clip = clip.cut(&list);
-            let (left, right, c) = if self.browsing { let e = &self.state.entries[i]; (if e.folder { format!("[{}]", e.name) } else { e.name.clone() }, String::new(), if e.folder { current } else { text }) }
+            let (left, right, c) = if self.browsing { let e = &self.state.entries[i]; (if e.folder { format!("[{}]", e.name) } else { e.name.clone() }, e.act.text().to_string(), if e.folder { current } else { text }) }
                 else { let s = &self.state.songs[i]; (format!("{}. {}", i + 1, s.title), if s.ms > 0 { clock(s.ms) } else { String::new() }, if i == self.state.current { current } else { text }) };
             if !self.browsing && i == self.state.current { paint::fill(to, &clip, &row, skin::faded(picked, 140)) }
             self.paint_row(to, &clip, row, &left, &right, c);
@@ -841,15 +860,16 @@ impl Gui {
         if self.skin.own() {
             if y < head {
                 let Some(what) = self.plates(k, r).iter().find(|p| x >= p.1.x && x < p.1.x + p.1.w).map(|p| p.0) else { return };
-                self.nodes[n as usize].scroll = 0;
-                self.wishes.push_back(match what { "Clear" => Wish::Clear, "Up" => Wish::Up, _ => Wish::AddAll });
+                if !matches!(what, "Copy all" | "Stop") { self.nodes[n as usize].scroll = 0 }
+                self.wishes.push_back(match what { "Clear" => Wish::Clear, "Up" => Wish::Up, "Copy all" => Wish::CopyAll, "Stop" => Wish::StopCopy, _ => Wish::AddAll });
                 return
             }
             y -= head;
         } else if k == Kind::Songs {
             if y < LIST_ROW {
-                self.nodes[n as usize].scroll = 0;
-                match ((x - r.x) * 3 / r.w.max(1), self.browsing) { (0, _) => self.browsing = false, (1, false) => { self.browsing = true; self.wishes.push_back(Wish::Eject) } (1, true) => self.wishes.push_back(Wish::Up), (_, false) => self.wishes.push_back(Wish::Clear), _ => self.wishes.push_back(Wish::AddAll) }
+                let many = self.bar().len() as i32;
+                if (x - r.x) * many / r.w.max(1) != 3 { self.nodes[n as usize].scroll = 0 }
+                match ((x - r.x) * many / r.w.max(1), self.browsing) { (3, _) => self.wishes.push_back(if self.state.copying.is_some() { Wish::StopCopy } else { Wish::CopyAll }), (0, _) => self.browsing = false, (1, false) => { self.browsing = true; self.wishes.push_back(Wish::Eject) } (1, true) => self.wishes.push_back(Wish::Up), (_, false) => self.wishes.push_back(Wish::Clear), _ => self.wishes.push_back(Wish::AddAll) }
                 return
             }
             y -= LIST_ROW;
@@ -857,6 +877,7 @@ impl Gui {
         let i = ((y + self.nodes[n as usize].scroll) / high) as usize;
         if y < 0 || i >= self.rows(k) { return }
         if k == Kind::Themes { self.skin.set_theme(i); self.wishes.push_back(Wish::Theme(i)); return }
+        if self.browsing && self.state.entries[i].act.plate() && x >= r.x + r.w - if self.skin.own() { 76 } else { Self::ACT } { return self.wishes.push_back(Wish::Act(i)) }
         self.wishes.push_back(if self.browsing { Wish::Open(i) } else { Wish::Song(i) });
         if self.browsing && self.state.entries[i].folder { self.nodes[n as usize].scroll = 0 }
     }

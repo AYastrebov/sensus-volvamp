@@ -10,6 +10,8 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 KIT = Path(os.environ.get('KIT') or Path(__file__).resolve().parents[1] / 'kit')
@@ -33,6 +35,8 @@ SKIN, BASE = OUT / 'test.wal', HERE.parent / 'build/base.wal'
 SONGS, FILES, SOUND, COLOURS = ((102 + 188 * n, 394) for n in range(4))
 UP, ADD_ALL = (488, 478), (664, 478)
 CLEAR = ADD_ALL
+COPY_ALL = STOP = (312, 478)
+ACT = lambda n: (680, 552 + 80 * n)                        # Copy or Delete at the right of a row
 ROW = lambda n: (200, 552 + 80 * n)
 SHUFFLE, PREVIOUS, PLAY, NEXT, REPEAT = ((84 + 150 * n, 296) for n in range(5))
 PAUSE = PLAY
@@ -83,7 +87,9 @@ def engine():
     bad = lacks(log, 'text label: loaded', 'text label: plays', 'text label: clicked', '[Play]')
     own = pc('build/base.wal', '-', OUT, 'play', 'wait:3000', 'same', 'tap:eq', 'wait:500', 'same', 'tap:eject', 'wait:500', 'same', 'at:384,496')
     bad += lacks(own, '[Eject]', '[Open(0)]')
-    for t in (log, own): bad += [ln for ln in t.splitlines() if 'dots differ' in ln and ' 0 dots' not in ln or 'panicked' in ln or ' x ' in ln]
+    other = pc('build/base.wal', SKIN, OUT, 'at:370,398', 'wait:300', 'same', 'at:480,398', 'at:690,398', 'at:690,440', 'at:200,440')
+    bad += lacks(other, '[Eject]', '[AddAll]', '[CopyAll]', '[Act(0)]', '[Open(0)]')
+    for t in (log, own, other): bad += [ln for ln in t.splitlines() if 'dots differ' in ln and ' 0 dots' not in ln or 'panicked' in ln or ' x ' in ln]
     return bad
 
 
@@ -253,6 +259,73 @@ def demo():
     return bad + more + [f'then they are {names}'] * (names != ['Tester - Sine One'])
 
 
+def on_unit(folder): return {str(f.relative_to(folder / 'music')): f.read_bytes() for f in (folder / 'music').rglob('*') if f.is_file()} if (folder / 'music').exists() else {}
+def on_stick(folder=HERE / 'music'): return {str(f.relative_to(folder)): f.read_bytes() for f in folder.rglob('*') if f.is_file() and f.suffix in ('.mp3', '.flac', '.wav')}
+
+
+def copies():
+    """one song, then the whole stick, to the unit's disk; its songs play from there, also the next time without the stick"""
+    log, bad, folder = run('copies', OPEN + [(5, *ACT(1)), (6.5, *COPY_ALL), (8.5, *UP), (9.5, *ROW(1)), (10.5, *ADD_ALL)], f'--shot 8.2,{OUT}/copied.png --shot 10.3,{OUT}/on-unit.png --exit-after 14')
+    bad += lacks(log, 'copied 1 songs to the unit, 0 were there, 0 failed', 'copied 3 songs to the unit, 1 were there, 0 failed', '4 songs found', 'device 44 at 44100')
+    if on_unit(folder) != on_stick(): bad.append(f'on the unit are {sorted(on_unit(folder))}')
+    if (folder / 'copying').exists(): bad.append('the piece is still there')
+    paths = [ln[1] for ln in state(folder) if ln[0] == 'song']
+    if len(paths) != 4 or not all('\\data\\music\\' in p for p in paths): bad.append(f'the list has {paths}')
+    if any(w in own(log) for w in ('Album', 'a.mp3')): bad.append('the log names a song')
+    # the stick is empty now: the second row is the unit, the album is its first
+    shutil.rmtree(OUT / 'copies/root/UH1')
+    log, more, _ = run('copies', [(3, *CLEAR), (4, *FILES), (5, *ROW(1)), (6, *ROW(0)), (7, *ROW(0))], '--exit-after 9', False)
+    return bad + more + lacks(log, '4 songs from the last time', 'device 44 at 44100')
+
+
+def deletes():
+    """only the second of two quick taps deletes, a playing song too, and it leaves the list; nothing on a stick goes"""
+    def before(d): shutil.copytree(HERE / 'music', d / 'music')
+    there = [(3, *FILES), (4, *ROW(1))]
+    log, bad, folder = run('deletes', there + [(5, *ACT(1)), (10, *ACT(1))], '--exit-after 12', before=before)
+    if len(on_unit(folder)) != 4: bad.append('one tap, and another after five seconds, have deleted')
+    log, more, folder = run('deletes-2', there + [(5, *ADD_ALL), (7, *FILES), (8, *ROW(1)), (9, *ACT(1)), (9.6, *ACT(1)), (11.5, *ACT(0)), (12.1, *ACT(0))], f'--shot 9.4,{OUT}/sure.png --exit-after 15', before=before)
+    bad += more + lacks(log, 'sound opens', 'deleted from the unit', 'deleted from the unit')
+    if on_unit(folder) or list((folder / 'music').iterdir()): bad.append(f'still there: {sorted(on_unit(folder))}')
+    if [ln for ln in state(folder) if ln[0] == 'song']: bad.append('deleted songs are in the list')
+    if on_stick(OUT / 'deletes-2/root/UH1') != on_stick(): bad.append('the stick has changed')
+    return bad
+
+
+def copy_troubles():
+    """another song of the same name, a full disk, a stop, a stick that is pulled out, an end without a word: whole songs only, and nothing is lost"""
+    def other(d): (d / 'music').mkdir(parents=True); (d / 'music/a.mp3').write_bytes(b'mine')
+    log, bad, folder = run('trouble', OPEN + [(5, *ACT(1)), (6.5, *ACT(1))], '--exit-after 8', before=other)
+    f = on_unit(folder)
+    if f != {'a.mp3': b'mine', 'a (2).mp3': (HERE / 'music/a.mp3').read_bytes()}: bad.append(f'two songs of one name: {sorted(f)}')
+    log, more, folder = run('trouble-2', OPEN + [(5, *COPY_ALL)], '--free 200 --exit-after 7')
+    bad += more + lacks(log, 'the disk is full') + ['copied to a full disk'] * bool(on_unit(folder))
+    many = OUT / 'many'
+    shutil.rmtree(many, ignore_errors=True)
+    many.mkdir()
+    for i in range(60):
+        with (many / f'{i:02}.mp3').open('wb') as f: f.truncate(4 << 20)
+    def whole(name, folder):
+        n = [len(b) for b in on_unit(folder).values()]
+        return [f'{name}: {len(n)} songs, of {set(n)} bytes'] * (not 0 < len(n) < 60 or set(n) != {4 << 20}) + [f'{name}: the piece is still there'] * (folder / 'copying').exists()
+    log, more, folder = run('trouble-3', OPEN + [(5, *COPY_ALL), (6.2, *STOP)], '--exit-after 9', songs=many)
+    bad += more + lacks(log, ', stopped') + whole('stopped', folder)
+    def pull():
+        root, end = OUT / 'trouble-4/root', time.monotonic() + 100
+        while time.monotonic() < end and not (app.data('trouble-4') / 'music/02.mp3').exists(): time.sleep(0.02)
+        if (root / 'UH1').exists(): (root / 'UH1').rename(OUT / 'trouble-4/away')
+    t = threading.Thread(target=pull)
+    t.start()
+    log, more, folder = run('trouble-4', OPEN + [(5, *COPY_ALL)], '--exit-after 11', songs=many)
+    t.join()
+    bad += more + lacks(log, 'the stick is gone') + whole('pulled out', folder)
+    log, more, folder = run('trouble-5', OPEN + [(5, *COPY_ALL)], '--exit-after 6.2', songs=many)
+    bad += more + ['nothing was being copied'] * (not (folder / 'copying').exists())
+    log, more, folder = run('trouble-5', [], '--exit-after 2', False)
+    shutil.rmtree(many)
+    return bad + more + whole('ended', folder)
+
+
 def seek():
     """a touch on the place bar"""
     log, bad, _ = run('seek', ALL + [(6, 620, 192)], '--exit-after 9')
@@ -395,7 +468,7 @@ def build():
 build()
 # these take all the processor's cores: beside them the simulators would be too slow for the touches
 results = {f.__name__: f() for f in (engine, damaged, songs, covers, headers, huge) if not app.only or f.__name__ in app.only}
-results.update(app.together({f.__name__: f for f in (strange, moved, again, plays, buttons, tile, media, display, demo, seek, radio, chosen, goes_on, refused, hidden, skin, font, bad_skin, kept)}))
+results.update(app.together({f.__name__: f for f in (strange, moved, again, plays, buttons, tile, media, display, demo, copies, deletes, copy_troubles, seek, radio, chosen, goes_on, refused, hidden, skin, font, bad_skin, kept)}))
 results.update(app.usual())
 if not app.only or 'page' in app.only: results['page'] = page()     # last and here: Qt wants the first thread
 app.report(results)

@@ -6,7 +6,7 @@
   "lead": "A music player that wears Winamp3 skins.",
   "hero": {
     "image": "images/volvamp-player.png",
-    "alt": "The player with its own skin, playing the demo song"
+    "alt": "The player with its own skin, playing the demo song, between the unit's clock and its climate bar"
   },
   "does": [
     "Plays MP3, FLAC and WAV files from a USB stick, also while another app is on the screen. Shuffle, repeat, a ten-band equaliser.",
@@ -23,11 +23,6 @@
   ],
   "shots": [
     {
-      "image": "images/volvamp-tile.png",
-      "alt": "The open tile with four large buttons",
-      "caption": "Open tile"
-    },
-    {
       "image": "images/volvamp-equaliser.png",
       "alt": "Ten bands and a preamp",
       "caption": "Equaliser"
@@ -43,5 +38,9 @@
     "3.0 and 3.1": "No report yet"
   },
   "licence": "MIT",
-  "credits": "Winamp is a trademark of its owner; this project has nothing to do with them."
+  "credits": "Winamp is a trademark of its owner; this project has nothing to do with them.",
+  "shots_note": "The unit's own system runs there, so its clock and climate bar are around the app.",
+  "install": [
+    "The app is in the branch `beta` only: under **Repositories**, set the **Branch** button of `AYastrebov/sensus-apps` to `beta` first."
+  ]
 }
